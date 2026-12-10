@@ -425,17 +425,17 @@
       },
       {
         "CheckName": "ZD Throne East Underwater Rupee",
-        "Requirements": "CanCompleteLanayruTwilight and HasHeavyMod and (Zora_Armor or Trick.zd_underwater_rupees_without_za)",
+        "Requirements": "CanCompleteLanayruTwilight and (Zora_Armor or (HasHeavyMod and Trick.zd_underwater_rupees_without_za))",
         "GlitchedRequirements": "CanCompleteLanayruTwilight and (HasHeavyMod or Zora_Armor)"
       },
       {
         "CheckName": "ZD Throne Northwest Underwater Rupee",
-        "Requirements": "CanCompleteLanayruTwilight and HasHeavyMod and (Zora_Armor or Trick.zd_underwater_rupees_without_za)",
+        "Requirements": "CanCompleteLanayruTwilight and (Zora_Armor or (HasHeavyMod and Trick.zd_underwater_rupees_without_za))",
         "GlitchedRequirements": "CanCompleteLanayruTwilight and (HasHeavyMod or Zora_Armor)"
       },
       {
         "CheckName": "ZD Throne South Underwater Rupee",
-        "Requirements": "CanCompleteLanayruTwilight and HasHeavyMod and (Zora_Armor or Trick.zd_underwater_rupees_without_za)",
+        "Requirements": "CanCompleteLanayruTwilight and (Zora_Armor or (HasHeavyMod and Trick.zd_underwater_rupees_without_za))",
         "GlitchedRequirements": "CanCompleteLanayruTwilight and (HasHeavyMod or Zora_Armor)"
       },
       {
@@ -445,7 +445,7 @@
       },
       {
         "CheckName": "ZD Throne West Underwater Rupee",
-        "Requirements": "CanCompleteLanayruTwilight and HasHeavyMod and (Zora_Armor or Trick.zd_underwater_rupees_without_za)",
+        "Requirements": "CanCompleteLanayruTwilight and (Zora_Armor or (HasHeavyMod and Trick.zd_underwater_rupees_without_za))",
         "GlitchedRequirements": "CanCompleteLanayruTwilight and (HasHeavyMod or Zora_Armor)"
       }
     ],
