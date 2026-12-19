@@ -265,7 +265,7 @@
       {
         "CheckName": "Catch A Greengill",
         "Requirements": "Progressive_Fishing_Rod and Progressive_Clawshot and CanLaunchBombs",
-        "GlitchedRequirements": "Progressive_Fishing_Rod and Progressive_Clawshot and CanLaunchBomb"
+        "GlitchedRequirements": "Progressive_Fishing_Rod and Progressive_Clawshot and CanLaunchBombs"
       },
       {
         // Technically there is a loach in the water supply and one in the BK room. However the one in the water supply has the simplest logical requirements and will always be met before reaching the BK room, so we use that logic for the check.
