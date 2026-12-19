@@ -667,7 +667,7 @@ namespace TPRandomizer
                 "Talk To Ordon Hawk",
                 "Talk To Trill As Wolf",
                 "Talk To Plumm As Wolf",
-                "Talk To Plumm As Link",
+                "Talk To Plumm As Human",
                 "Talk To West CT Dog",
                 "Talk To East CT Dog",
                 "Talk To HV Cucco",
