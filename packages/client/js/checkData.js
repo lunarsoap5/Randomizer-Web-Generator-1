@@ -24,7 +24,7 @@ window.tpr.checkData = {
     category: ['Overworld', 'Animal', 'Castle Town'],
     itemId: 'Nothing',
   },
-  'Talk To Plumm As Link': {
+  'Talk To Plumm As Human': {
     category: ['Overworld', 'Animal', 'Lake Hylia'],
     itemId: 'Nothing',
   },

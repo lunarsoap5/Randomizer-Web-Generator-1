@@ -554,7 +554,7 @@ namespace TPRandomizer.Hints
                         "Lake Hylia Right Underwater Boulder Rupee",
                         "Lake Hylia Left Underwater Boulder Rupee",
                         "Talk To Plumm As Wolf",
-                        "Talk To Plumm As Link",
+                        "Talk To Plumm As Human",
                     }
                 },
                 {
