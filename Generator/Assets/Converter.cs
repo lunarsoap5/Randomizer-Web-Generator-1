@@ -204,5 +204,11 @@ namespace TPRandomizer.Assets
         {
             return (byte)text;
         }
+
+        
+        public static uint RGBToRGBA(uint rgb, byte alpha = 255)
+        {
+            return ((rgb & 0x00FFFFFFu) << 8) | alpha;
+        }
     }
 }

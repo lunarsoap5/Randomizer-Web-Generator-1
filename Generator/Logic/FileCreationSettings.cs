@@ -159,7 +159,7 @@ namespace TPRandomizer
             linkHairColor = processor.NextClr0Entry(RecolorId.CMPR);
 
             // static for now
-            randomizeEnemyCosmetics = false;
+            randomizeEnemyCosmetics = true;
             ordonSwordColor = woodSwordColor;
             mTunicArmorColor = zTunicBodyColor;
         }
