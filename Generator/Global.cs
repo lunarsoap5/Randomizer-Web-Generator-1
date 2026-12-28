@@ -11,15 +11,42 @@ namespace TPRandomizer
         private static IServiceProvider provider;
         public static string outputPath { get; }
         public static string rootPath { get; }
-        public static byte[] seedHashSecret { get; }
+        private static readonly bool isProduction =
+            Environment.GetEnvironmentVariable("TPRGEN_ENV") == "production"
+            || Environment.GetEnvironmentVariable("NODE_ENV") == "production";
+        private static readonly string developmentRaceSecret = Environment.GetEnvironmentVariable(
+            "TPRGEN_DEV_SEEDHASH_SECRET"
+        );
+        private static readonly string expectedOutputRoot = Environment.GetEnvironmentVariable(
+            "TPRGEN_EXPECTED_OUTPUT_ROOT"
+        );
+        private static readonly Lazy<byte[]> raceSecret = new Lazy<byte[]>(LoadRaceSecret);
+        public static byte[] seedHashSecret
+        {
+            get { return raceSecret.Value; }
+        }
+
+        private static byte[] LoadRaceSecret()
+        {
+            string value = isProduction
+                ? File.ReadAllText("/run/secrets/seedhash_secret", Encoding.UTF8).Trim()
+                : developmentRaceSecret;
+            if (
+                String.IsNullOrEmpty(value)
+                || value != value.Trim()
+                || Encoding.UTF8.GetByteCount(value) < 32
+                || value.Any(Char.IsControl)
+            )
+                throw new InvalidOperationException("Race seed secret is missing or invalid.");
+            return Encoding.UTF8.GetBytes(value);
+        }
+
         public static string imageVersion { get; }
         public static string gitCommit { get; }
 
         static Global()
         {
             string envFileDir = InitEnv();
-
-            bool isProduction = Environment.GetEnvironmentVariable("TPRGEN_ENV") == "production";
 
             rootPath = ResolvePath(
                 envFileDir,
@@ -29,18 +56,6 @@ namespace TPRandomizer
                 envFileDir,
                 Environment.GetEnvironmentVariable("TPRGEN_VOLUME_ROOT")
             );
-
-            if (isProduction)
-            {
-                string text = File.ReadAllText("/run/secrets/seedhash_secret", Encoding.UTF8);
-                seedHashSecret = Encoding.UTF8.GetBytes(text.Trim());
-            }
-            else
-            {
-                // Use a default value during development so people who aren't
-                // deploying are not required to create secrets.
-                seedHashSecret = Encoding.UTF8.GetBytes("seedHashSecret");
-            }
 
             imageVersion = Environment.GetEnvironmentVariable("IMAGE_VERSION");
             if (isProduction && String.IsNullOrEmpty(imageVersion))
@@ -52,6 +67,25 @@ namespace TPRandomizer
             if (isProduction && String.IsNullOrEmpty(gitCommit))
             {
                 throw new Exception("Did not find GIT_COMMIT in environment variables.");
+            }
+
+            // The legacy dotenv file must not silently direct the generator's
+            // private records somewhere other than the web server's checked root.
+            if (!String.IsNullOrEmpty(expectedOutputRoot))
+            {
+                var comparison = OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
+                if (
+                    !String.Equals(
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputPath)),
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(expectedOutputRoot)),
+                        comparison
+                    )
+                )
+                    throw new InvalidOperationException(
+                        "Generator output root does not match server configuration."
+                    );
             }
 
             Directory.CreateDirectory(outputPath);
@@ -82,7 +116,7 @@ namespace TPRandomizer
             string path = Assembly.GetEntryAssembly().Location;
 
             string desiredFilename = ".env.development";
-            if (Environment.GetEnvironmentVariable("TPRGEN_ENV") == "production")
+            if (isProduction)
             {
                 desiredFilename = "/env_config";
             }

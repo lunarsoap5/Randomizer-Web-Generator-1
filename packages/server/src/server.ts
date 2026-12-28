@@ -54,31 +54,36 @@ initConfig();
 // after this point.
 import logger from './logger/logger';
 
-import { initSecrets, getJwtSecret, getApiSecret } from './secret';
-initSecrets();
+import { initSecrets } from './secret';
+try { initSecrets(); } catch (_) {
+  logger.error('Invalid server secret configuration.');
+  process.exit(1);
+}
 
 const url = require('url');
-const cors = require('cors');
 import express from 'express';
-import { callGenerator, callGeneratorBuf } from './util';
+import { callGenerator } from './util';
+import { apiResolvedIsoData } from './api/resolvedIsoData';
 import apiSeedProgress from './api/seed/apiSeedProgress';
 import apiSeedGenerate from './api/seed/apiSeedGenerate';
 import apiSeedCancel from './api/seed/apiSeedCancel';
 import { genUserJwt } from './util/jwt';
 const { normalizeStringToMax128Bytes } = require('./util/string');
-import jwt from 'jsonwebtoken';
-import { checkProgress } from './generationQueues';
+import { checkProgress, hasPendingSeed } from './generationQueues';
 import { apiPresets } from './api/seed/apiPresets';
 import { PRESETS_SAFE_STR } from './api/seed/presets';
 import { escapeHtml } from './util/escapeHtml';
-import { randomUUID } from 'crypto';
+import { installApiSecurity, pageLimit, generateLimits, finalLimits, isSeedId, apiError } from './security';
+
+import { browserSecurity } from './browserSecurity';
+import { assertPrivateOutputRoot, readSeedRecord, publicSeedInput, publicSpoiler } from './racePolicy';
 
 declare global {
   namespace Express {
     interface Request {
       newUserJwt?: string;
       userId?: string;
-      apiToken?: string;
+      isService?: boolean;
     }
   }
 }
@@ -100,39 +105,18 @@ logger.info('Server starting...');
 logConfig(logger.info);
 
 const app = express(); // create express app
-app.use(cors());
-
-const bodyParser = require('body-parser');
-app.use(bodyParser.json());
-
-app.all(
-  '/api/*',
-  (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (
-      !req.headers.authorization ||
-      !req.headers.authorization.startsWith('Bearer ')
-    ) {
-      return res.status(403).send({ error: 'Forbidden' });
-    }
-
-    const token = req.headers.authorization.substring(7);
-
-    if (token === getApiSecret()) {
-      req.apiToken = token;
-      req.userId = randomUUID();
-      next();
-    } else {
-      jwt.verify(token, getJwtSecret(), (err, data: jwt.JwtPayload) => {
-        if (err || !data.uid) {
-          return res.status(403).send({ error: 'Forbidden' });
-        }
-
-        req.userId = data.uid;
-        next();
-      });
-    }
-  }
-);
+app.use(browserSecurity);
+// Phase 11D.2: if the download-only Service Worker did not intercept the
+// one-time navigation, keep the current page. No ISO is ever served by Node.
+app.get(/^\/js\/iso-patcher\/download\/[a-f0-9]{32}$/, (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(204).end();
+});
+installApiSecurity(app);
+app.get(['/', '/s/:id'], pageLimit, (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 app.get(
   '*',
@@ -176,125 +160,31 @@ if (process.env.NODE_ENV === 'production') {
   indexHtmlPath = path.join(root, 'index.html');
 }
 
-app.post('/api/seed/generate', apiSeedGenerate);
+// Refuse to start with an old executable (which ignored the development race
+// key) or with private storage at/under the static root.
+try {
+  assertPrivateOutputRoot(root);
+  if (callGenerator('check_race_security').trim() !== 'TPR_RACE_SECURITY_V1')
+    throw new Error('Generator contract mismatch.');
+  logger.info('Race security configuration verified.');
+} catch (_) {
+  logger.error('Race security startup check failed. Rebuild the generator and verify private storage and secret configuration.');
+  process.exit(1);
+}
+
+app.post('/api/seed/generate', ...generateLimits, apiSeedGenerate);
 app.get('/api/seed/progress/:id', apiSeedProgress);
 app.post('/api/seed/cancel', apiSeedCancel);
 app.get('/api/presets', apiPresets);
 
-interface Aaa {
-  name: string;
-  length: number;
-  bytes: string;
-}
+app.post('/api/final/resolved-iso-data', ...finalLimits, apiResolvedIsoData);
+// Phase 12F.2: authenticated, rate-limited tombstone for stale clients.
 
-interface OutputFileMeta {
-  name: string;
-  length: number;
-}
-
-app.post('/api/final', function (req: express.Request, res: express.Response) {
-  const { referer } = req.headers;
-
-  let id = null;
-
-  try {
-    if (referer != null) {
-      const refUrl = new URL(referer);
-      if (refUrl.pathname) {
-        const match = refUrl.pathname.match(/^\/s\/([a-zA-Z0-9-_]+)$/);
-        if (match && match.length > 1) {
-          id = match[1];
-        }
-      }
-    }
-  } catch (e) {
-    // do nothing
-  }
-
-  // const { query } = url.parse(referer, true);
-  // const { id } = query;
-
-  if (!id) {
-    res.status(400).send({ error: 'Bad referer.' });
-    return;
-  }
-
-  if (typeof id !== 'string' || !/^[0-9a-z-_]+$/i.test(id)) {
-    res.status(400).send({ error: 'Invalid id format.' });
-    return;
-  }
-
-  const { fileCreationSettings } = req.body;
-
-  if (
-    !fileCreationSettings ||
-    typeof fileCreationSettings !== 'string' ||
-    !/^[0-9a-z-_]+$/i.test(fileCreationSettings)
-  ) {
-    res.status(400).send({ error: 'Invalid fileCreationSettings format.' });
-    return;
-  }
-
-  callGeneratorBuf(
-    ['generate_final_output2', id, fileCreationSettings],
-    (error, buffer) => {
-      if (error) {
-        console.error(buffer?.toString('utf-8'));
-        res.status(500).send({ error });
-        return;
-      }
-
-      try {
-        if (!buffer) {
-          res.status(500).send({ error: 'Output buffer was null.' });
-          return;
-        }
-
-        const index = buffer.indexOf('BYTES:', 0);
-
-        let currIndex = index;
-        if (currIndex < 0) {
-          res.status(500).send({ error: 'Failed to find BYTES:' });
-          return;
-        }
-
-        currIndex += 'BYTES:'.length;
-        const jsonLen = parseInt(
-          buffer.toString('utf8', currIndex, currIndex + 8),
-          16
-        );
-        currIndex += 8;
-
-        const json: OutputFileMeta[] = JSON.parse(
-          buffer.toString('utf8', currIndex, currIndex + jsonLen)
-        );
-        currIndex += jsonLen;
-
-        const data: Aaa[] = [];
-        // const data = [];
-        json.forEach(({ name, length }) => {
-          data.push({
-            name,
-            length,
-            bytes: buffer
-              .subarray(currIndex, currIndex + length)
-              .toString('base64'),
-          });
-          currIndex += length;
-        });
-
-        res.send({ data });
-      } catch (e) {
-        res.status(500).send({ error: e.message });
-      }
-    }
-  );
-});
-
+let cachedUiData: UiData | undefined;
 app.get('/', (req: express.Request, res: express.Response) => {
   fs.readFile(indexHtmlPath, function read(err, data) {
     if (err) {
-      console.log(err);
+      logger.error('Page read failed.');
       res.status(500).send({ error: 'Internal server error.' });
     } else {
       let msg = data.toString();
@@ -315,7 +205,13 @@ app.get('/', (req: express.Request, res: express.Response) => {
         `<input id="systemPresets" type="hidden" value="${PRESETS_SAFE_STR}">`
       );
 
-      const uiData = JSON.parse(callGenerator('print_ui_data')) as UiData;
+      let uiData: UiData;
+      try {
+        uiData = cachedUiData || (cachedUiData = JSON.parse(callGenerator('print_ui_data')) as UiData);
+      } catch (_) {
+        res.status(500).send({ error: 'Internal server error.' });
+        return;
+      }
 
       const checkIdEls = Object.keys(uiData.checksList).map((key) => {
         return `<li><label><input type='checkbox' data-checkId='${uiData.checksList[key]}'>${key}</label></li>`;
@@ -617,7 +513,7 @@ function genSpoilerData(inputJsonObj: string) {
 app.get('/s/:id', (req: express.Request, res: express.Response) => {
   fs.readFile(path.join(root, 'getseed.html'), function read(err, data) {
     if (err) {
-      console.log(err);
+      logger.error('Page read failed.');
       res.status(500).send({ error: 'Internal server error.' });
     } else {
       try {
@@ -625,7 +521,7 @@ app.get('/s/:id', (req: express.Request, res: express.Response) => {
 
         const { id } = req.params;
 
-        if (!id) {
+        if (!isSeedId(id)) {
           res.status(400).send({ error: 'Malformed request.' });
           return;
         }
@@ -637,11 +533,9 @@ app.get('/s/:id', (req: express.Request, res: express.Response) => {
 
         const filePath = resolveOutputPath(`seeds/${id}/input.json`);
 
-        if (fs.existsSync(filePath)) {
+        if (!hasPendingSeed(id) && fs.existsSync(filePath)) {
           // Completely done generating
-          const json = JSON.parse(
-            fs.readFileSync(filePath, { encoding: 'utf8' })
-          );
+          const json = readSeedRecord(id);
 
           // Check if unsupported version.
           try {
@@ -659,7 +553,7 @@ app.get('/s/:id', (req: express.Request, res: express.Response) => {
                   msg = msg.replace('<!-- REQUESTER_HASH -->', '');
                   msg = msg.replace(
                     '<!-- SEED_GEN_RESULTS -->',
-                    `<input id='seedErrorMsg' type='hidden' value='Seed "${json.output.name}" was generated on version "${json.meta.imgVer}" which is no longer supported.'>`
+                    `<input id='seedErrorMsg' type='hidden' value='Seed "${escapeHtml(String(json.output.name))}" was generated on version "${escapeHtml(String(json.meta.imgVer))}" which is no longer supported.'>`
                   );
                   res.send(msg);
                   return;
@@ -667,30 +561,23 @@ app.get('/s/:id', (req: express.Request, res: express.Response) => {
               }
             }
           } catch (e) {
-            console.error(e);
+            logger.error('Seed page processing failed.');
             // Skip over error if semver comparison fails for some reason.
           }
 
-          // Filter json.output to only include the safe values used by the UI.
-          // We don't want to expose certain values such as itemPlacement,
-          // especially if it is a race seed.
-          json.output = {
-            name: json.output.name,
-            wiiName: json.output.wiiName,
-          };
-          const fileContents = escapeHtml(JSON.stringify(json));
+          const fileContents = escapeHtml(JSON.stringify(publicSeedInput(json)));
 
           let spoilerData = '';
           try {
-            spoilerData = escapeHtml(
-              callGenerator('print_seed_gen_results', id)
-            );
+            spoilerData = escapeHtml(JSON.stringify(
+              publicSpoiler(json, callGenerator('print_seed_gen_results', id), id)
+            ));
           } catch (e) {
             // Error occurred while trying to parse seedGenResults in Generator
             // code. This is likely caused by the seedGenResults being in an old
             // unsupported format. More likely to see this in a dev branch where
             // the version check above passes.
-            console.error(e);
+            logger.error('Seed page processing failed.');
             msg = msg.replace('<!-- INPUT_JSON_DATA -->', '');
             msg = msg.replace('<!-- REQUESTER_HASH -->', '');
             msg = msg.replace(
@@ -718,7 +605,7 @@ app.get('/s/:id', (req: express.Request, res: express.Response) => {
             msg = msg.replace('<!-- INPUT_JSON_DATA -->', '');
             msg = msg.replace(
               '<!-- REQUESTER_HASH -->',
-              `<input id='requesterHash' type='hidden' value='${seedGenStatus.requesterHash}'>`
+              `<input id='requesterHash' type='hidden' value='1'>`
             );
             msg = msg.replace('<!-- SEED_GEN_RESULTS -->', '');
           } else {
@@ -731,13 +618,14 @@ app.get('/s/:id', (req: express.Request, res: express.Response) => {
 
         res.send(msg);
       } catch (e) {
-        console.error(e);
+        logger.error('Seed page processing failed.');
         res.status(500).send({ error: 'Unexpected error occurred.' });
       }
     }
   });
 });
 
+app.use('/api', (req, res) => res.status(404).json({ error: { message: 'Not found' } }));
 app.use(express.static(root));
 
 app.use(function (req: express.Request, res: express.Response, next) {
@@ -745,12 +633,14 @@ app.use(function (req: express.Request, res: express.Response, next) {
 
   const accepts = req.accepts(['text/html', 'application/json']);
 
-  if (accepts === 'applicaton/json') {
+  if (accepts === 'application/json') {
     res.json({ error: 'Not found' });
   } else {
     res.type('txt').send('Not found');
   }
 });
+
+app.use(apiError);
 
 const port = process.env.SERVER_PORT || 3500;
 logger.info(`Server will listen on port: ${port}`);

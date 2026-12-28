@@ -18,17 +18,24 @@ namespace TPRandomizer
         public bool disableEnemyBgm { get; }
         public bool invertCameraAxis { get; }
         public bool lightSwordAlwaysGlows { get; }
+        public bool randomizeEnemyCosmetics { get; }
 
+        // Link - Hero's Tunic Colors
         public Clr0Entry hTunicHatColor { get; }
         public Clr0Entry hTunicBodyColor { get; }
         public Clr0Entry hTunicSkirtColor { get; }
         public Clr0Entry zTunicHatColor { get; }
 
+        // Link - Zora Armor Colors
         public Clr0Entry zTunicHelmetColor { get; }
         public Clr0Entry zTunicBodyColor { get; }
         public Clr0Entry zTunicScalesColor { get; }
         public Clr0Entry zTunicBootsColor { get; }
 
+        // Link - Magic Armor Colors
+        public Clr0Entry mTunicArmorColor { get; }
+
+        // Link - Equipment Colors
         public Clr0Entry lanternGlowColor { get; }
         public Clr0Entry lightSwordGlowColor { get; }
         public Clr0Entry msBladeColor { get; }
@@ -37,15 +44,14 @@ namespace TPRandomizer
         public Clr0Entry ironsColor { get; }
         public Clr0Entry spinnerColor { get; }
         public Clr0Entry woodSwordColor { get; }
+        public Clr0Entry ordonSwordColor { get; }
         public Clr0Entry eponaColor { get; }
 
         public Clr0Entry wolfColor { get; }
 
-        // public int midnaHairColor { get; }
+        // HUD/Button Colors
         public Clr0Entry heartColor { get; }
-
         public Clr0Entry aBtnColor { get; }
-
         public Clr0Entry bBtnColor { get; }
         public Clr0Entry xBtnColor { get; }
         public Clr0Entry yBtnColor { get; }
@@ -151,6 +157,11 @@ namespace TPRandomizer
 
             midnaDomeRingColor = processor.NextClr0Entry(RecolorId.None);
             linkHairColor = processor.NextClr0Entry(RecolorId.CMPR);
+
+            // static for now
+            randomizeEnemyCosmetics = false;
+            ordonSwordColor = woodSwordColor;
+            mTunicArmorColor = zTunicBodyColor;
         }
 
         public static FileCreationSettings FromString(string fcSettingsString)

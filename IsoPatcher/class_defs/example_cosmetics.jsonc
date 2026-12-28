@@ -1,0 +1,20 @@
+[
+  {
+    "ArchiveDirectory": "res/Object/B_dr.arc",
+    "TextureOptions": [
+      {
+        "FileName": "bmde/dr.bmd",
+        "TextureIndex": 0,
+        "RecolorType": "Greyscale",
+        "Mode": "SharedImageGroup",
+        "NewColor": {
+          "R": 0,
+          "G": 110,
+          "B": 255,
+          "A": 255
+        },
+        "Tolerance": 0
+      }
+    ]
+  }
+]

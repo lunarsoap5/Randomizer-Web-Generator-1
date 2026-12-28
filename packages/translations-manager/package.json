@@ -10,7 +10,7 @@
     "typescript": "^5.4.3"
   },
   "dependencies": {
-    "fast-xml-parser": "^4.3.6",
+    "fast-xml-parser": "^5.12.1",
     "fs-extra": "^11.2.0"
   }
 }

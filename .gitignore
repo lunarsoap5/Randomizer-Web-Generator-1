@@ -47,3 +47,38 @@ yarn-error.log*
 
 # Ignore sln files that VSCode might auto-generate
 *.sln
+
+**/bin/
+**/obj/
+**/__pycache__/
+**/TestResults/
+.iso-runtime-backups/
+packages/client/iso-runtime/
+*.iso
+*.gcm
+*.rvz
+*.gci
+
+
+# Generated WASM runtime
+/tools/wasm/site/
+/packages/client/iso-runtime/
+
+# Generated runtime backups
+/.iso-runtime-backups/
+
+# WASM build output
+/IsoPatcher.Wasm/bin/
+/IsoPatcher.Wasm/obj/
+
+# Generated browser artifacts
+/packages/client/js/iso-patcher/_framework/
+/packages/client/js/iso-patcher/upstream/
+/packages/client/js/iso-patcher/public/
+/packages/client/js/iso-patcher/patches/
+/packages/client/js/iso-patcher/patch-catalog.json
+/packages/client/js/iso-patcher/release-manifest.json
+
+# Temporary WASM build artifacts
+/tp-prod-stage-*/
+/tp-runtime-backup-*/

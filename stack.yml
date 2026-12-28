@@ -1,34 +1,72 @@
+version: "3.8"
+
 services:
   tpr-generator:
-    image: tpr-generator:${IMAGE_VERSION}
-    ports:
-      - '${HOST_PORT:-3000}:3500'
-      - '40444:40444'
+    image: tpr-generator:${IMAGE_VERSION:?Set IMAGE_VERSION}
+    user: "10001:10001"
+    read_only: true
+    environment:
+      TPRGEN_PUBLIC_ORIGIN: ${TPRGEN_PUBLIC_ORIGIN:?Set exact public origin}
+      TPRGEN_TRUST_PROXY: ${TPRGEN_TRUST_PROXY:-}
     volumes:
-      - tpr-generator-data:${TPRGEN_VOLUME_ROOT}
-    configs:
-      - env_config
+      - tpr-generator-data:/data
+    ports:
+      - target: 3500
+        published: ${HOST_PORT:?Set backend port}
+        protocol: tcp
+        mode: host
     secrets:
-      - jwt_secret
-      - seedhash_secret
-      - api_secret
+      - source: jwt_secret
+        target: jwt_secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+      - source: seedhash_secret
+        target: seedhash_secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+      - source: api_secret
+        target: api_secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+    stop_grace_period: 30s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      # Intentionally start at zero. deploy.js applies the remaining service
+      # controls before starting a task. The host firewall must be in place.
+      replicas: 0
+      placement:
+        constraints:
+          - node.id == ${TPR_SWARM_NODE_ID:?Set local node ID}
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 3G
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        order: stop-first
 
 volumes:
   tpr-generator-data:
-    driver: local
-
-configs:
-  env_config:
-    file: ./.env
-    name: env_config-${ENV_CONFIG_HASH}
+    external: true
+    name: ${TPR_DATA_VOLUME:?Set existing data volume}
 
 secrets:
   jwt_secret:
-    file: ./secrets/jwtSecret.txt
-    name: jwt_secret-${JWT_SECRET_HASH}
+    file: ${TPR_JWT_FILE:?Set secret file}
+    name: ${TPR_STACK_NAME}_jwt_secret-${JWT_SECRET_HASH}
   seedhash_secret:
-    file: ./secrets/seedHashSecret.txt
-    name: seedhash_secret-${SEEDHASH_SECRET_HASH}
+    file: ${TPR_SEEDHASH_FILE:?Set secret file}
+    name: ${TPR_STACK_NAME}_seedhash_secret-${SEEDHASH_SECRET_HASH}
   api_secret:
-    file: ./secrets/apiSecret.txt
-    name: api_secret-${API_SECRET_HASH}
+    file: ${TPR_API_FILE:?Set secret file}
+    name: ${TPR_STACK_NAME}_api_secret-${API_SECRET_HASH}

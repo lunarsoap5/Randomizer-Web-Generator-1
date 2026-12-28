@@ -6,6 +6,7 @@ import SeedGenStatus, { SeedGenProgress } from './SeedGenStatus';
 import { resolveOutputPath } from './config';
 import * as objects from './util/object';
 import logger from './logger/logger';
+import { readSeedRecord } from './racePolicy';
 
 const hangingRequestDataFilterInterval = 1000 * 60 * 5; // 5 minutes
 const seedAbandonedTimeout = 1000 * 60; // 1 minute
@@ -25,8 +26,8 @@ type UserIdToSeedId = {
   [key: string]: string;
 };
 
-let seedIdToSeedGenStatus: SeedIdToSeedGenStatus = {};
-let userIdToSeedId: UserIdToSeedId = {};
+let seedIdToSeedGenStatus: SeedIdToSeedGenStatus = Object.create(null);
+let userIdToSeedId: UserIdToSeedId = Object.create(null);
 let queue: string[] = [];
 let idInProgress: string | null = null;
 let filterHangingIntervalId: NodeJS.Timer | undefined;
@@ -117,13 +118,11 @@ function handleSeedGenStatusError(
   logger.error(
     `Error occurred while generating seed with seedId: ${seedGenStatus.seedId}`
   );
-  logger.error(error);
+  logger.error('Generator subprocess failed.');
 
   seedGenStatus.progress = SeedGenProgress.Error;
 
-  userIdToSeedId = objects.filterKeys(userIdToSeedId, [
-    seedGenStatus.userId,
-  ]) as UserIdToSeedId;
+  if (userIdToSeedId[seedGenStatus.userId] === seedGenStatus.seedId) delete userIdToSeedId[seedGenStatus.userId];
 
   tryStartHangingRequestCleaner();
 }
@@ -140,9 +139,7 @@ function handleSeedGenStatusDone(seedGenStatus: SeedGenStatus) {
   seedIdToSeedGenStatus = objects.filterKeys(seedIdToSeedGenStatus, [
     seedGenStatus.seedId,
   ]) as SeedIdToSeedGenStatus;
-  userIdToSeedId = objects.filterKeys(userIdToSeedId, [
-    seedGenStatus.userId,
-  ]) as UserIdToSeedId;
+  if (userIdToSeedId[seedGenStatus.userId] === seedGenStatus.seedId) delete userIdToSeedId[seedGenStatus.userId];
 }
 
 function processQueueItem() {
@@ -155,7 +152,7 @@ function processQueueItem() {
     seedGenStatus.progress = SeedGenProgress.Started;
 
     logger.debug(
-      `Generating seed with seedId: ${idToProcess} , settingsString: ${seedGenStatus.settingsString} , seed: ${seedGenStatus.seed}`
+      `Generating seed with seedId: ${idToProcess}`
     );
 
     callGeneratorMatchOutput(
@@ -240,6 +237,7 @@ type QueueRequestResult = {
   // Else seedId references the existing request for this user which blocks the
   // new request.
   seedId: string;
+  busy?: boolean;
   // If success is true, requesterHash is a string which the client will
   // use to determine whether or not to make progress API calls.
   requesterHash?: string;
@@ -285,6 +283,7 @@ function addToFastQueue(
     }
   }
 
+  if (Object.keys(seedIdToSeedGenStatus).length >= 100) return { success: false, seedId: '', busy: true };
   const seedId = genUniqueSeedId();
 
   const requestStatus = new SeedGenStatus(
@@ -317,7 +316,8 @@ function addToFastQueue(
 
 function checkProgress(
   id: string,
-  canCauseRequeue?: boolean
+  canCauseRequeue?: boolean,
+  userId?: string
 ): {
   error?: string;
   seedGenProgress?: SeedGenProgress;
@@ -328,9 +328,8 @@ function checkProgress(
   if (!seedIdToSeedGenStatus[id]) {
     const seedFilePath = resolveOutputPath('seeds', id, 'input.json');
     if (fs.existsSync(seedFilePath)) {
-      const content = fs.readJsonSync(seedFilePath) as {
-        output: { name: string };
-      };
+      const content = readSeedRecord(id);
+      if (typeof content.output?.name !== 'string') return { error: 'No data for that id.' };
       return {
         seedGenProgress: SeedGenProgress.Done,
         seedName: content.output.name,
@@ -343,6 +342,7 @@ function checkProgress(
 
   const seedGenStatus = seedIdToSeedGenStatus[id];
 
+  if (canCauseRequeue && seedGenStatus.userId !== userId) return { error: 'No data for that id.' };
   if (seedGenStatus.progress === SeedGenProgress.Abandoned) {
     if (canCauseRequeue) {
       logger.debug(`Requeuing request with seedId: ${seedGenStatus.seedId}`);
@@ -350,7 +350,7 @@ function checkProgress(
       queue.push(id);
       notifyQueueItemAdded();
     }
-  } else if (seedGenStatus.progress === SeedGenProgress.Error) {
+  } else if (seedGenStatus.progress === SeedGenProgress.Error && canCauseRequeue) {
     seedIdToSeedGenStatus = objects.filterKeys(seedIdToSeedGenStatus, [
       seedGenStatus.seedId,
     ]) as SeedIdToSeedGenStatus;
@@ -358,9 +358,8 @@ function checkProgress(
     let seedName = '';
     const seedFilePath = resolveOutputPath('seeds', id, 'input.json');
     if (fs.existsSync(seedFilePath)) {
-      const content = fs.readJsonSync(seedFilePath) as {
-        output: { name: string };
-      };
+      const content = readSeedRecord(id);
+      if (typeof content.output?.name !== 'string') return { error: 'No data for that id.' };
       seedName = content.output.name;
     }
 
@@ -406,9 +405,7 @@ function cancelRequest(
     seedGenStatus.requesterHash === requesterHash
   ) {
     // Filter out userId so that user is able to create a new request.
-    userIdToSeedId = objects.filterKeys(userIdToSeedId, [
-      seedGenStatus.userId,
-    ]) as UserIdToSeedId;
+    if (userIdToSeedId[userId] === seedId) delete userIdToSeedId[userId];
 
     // If in the queue, remove from the queue.
     const index = queue.indexOf(seedId);
@@ -432,6 +429,7 @@ function cancelRequest(
         `User ${userId} canceled request with seedId ${seedId} at queue pos ${index}.`
       );
     } else {
+      if (seedGenStatus.progress !== SeedGenProgress.Started) delete seedIdToSeedGenStatus[seedId];
       logger.debug(
         `User ${userId} canceled a request with seedId ${seedId} not in the queue with progress: ${seedGenStatus.progress}.`
       );
@@ -468,4 +466,7 @@ function cancelRequest(
   // leave it alone because the server might want to mark its status as Error.
 }
 
+export function hasPendingSeed(id: string): boolean {
+  return Boolean(seedIdToSeedGenStatus[id]);
+}
 export { addToFastQueue, checkProgress, cancelRequest };

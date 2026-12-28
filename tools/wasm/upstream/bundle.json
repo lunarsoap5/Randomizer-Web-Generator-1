@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "source": "https://geckopatcher.com/",
+  "sha256": {
+    "worker.js": "9d4976517ac87549d1da5da741bf1ecf183fbfe74fd726dc4210e01974bae612",
+    "worker_bg.wasm": "bd8bc078652d3dfe0c2794431d32fa283592581d32521fa7fe22c1129e4bc85e"
+  }
+}

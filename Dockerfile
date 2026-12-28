@@ -1,203 +1,150 @@
-# Client
-FROM node:lts-alpine AS packages-build
+# All four FROM arguments must be operator-reviewed digest references.
+# BuildKit required. Use the root .dockerignore; never build with private files.
+ARG NODE_IMAGE
+ARG SDK_IMAGE
+ARG RUNTIME_IMAGE
+ARG PYTHON_IMAGE
 
-WORKDIR /usr/app/
+# Python is a build-only dependency for the existing release staging tools.
+FROM ${PYTHON_IMAGE} AS source
+WORKDIR /src
+COPY . .
+RUN python -B -c "from pathlib import Path; import sys; paths=list(Path('/src').rglob('*')); forbidden={'.git','node_modules','bin','obj','volume','secrets','seed.bin','input.json','jwt_secret','api_secret','seedhash_secret','env_config'}; suffixes={'.iso','.gcm','.rvz','.gci','.wbfs','.gcz','.pem','.key','.pfx','.p12','.log','.sqlite','.db','.zip','.7z'}; bad=[p for p in paths if p.is_symlink() or any(x.lower() in forbidden or x.lower().startswith('.env') for x in p.relative_to('/src').parts) or p.suffix.lower() in suffixes]; sys.exit('Private or linked input in Docker context') if bad else print('PASS: source context exclusion and link checks:',len(paths),'entries')"
 
-RUN mkdir -p ./.yarn/releases
-COPY ./.yarn/releases/yarn-3.2.1.cjs ./.yarn/releases/yarn-3.2.1.cjs
-COPY ./.yarnrc.yml .
-COPY ./package.json .
-COPY ./yarn.lock .
-COPY ./packages/client/package.json ./packages/client/package.json
-COPY ./packages/server/package.json ./packages/server/package.json
+# The repository's Yarn configuration must not introduce credentials or plugins.
+RUN python -B -c "from pathlib import Path; lines={s.strip() for s in Path('.yarnrc.yml').read_text().splitlines() if s.strip() and not s.lstrip().startswith('#')}; assert lines=={'nodeLinker: node-modules','yarnPath: .yarn/releases/yarn-3.2.1.cjs'},'Unexpected Yarn configuration; review before build'"
 
-RUN yarn
+FROM ${NODE_IMAGE} AS node-build
+WORKDIR /src
+COPY --from=source /src/package.json /src/yarn.lock /src/.yarnrc.yml ./
+COPY --from=source /src/.yarn/releases/ ./.yarn/releases/
+COPY --from=source /src/packages/ ./packages/
+ENV YARN_CHECKSUM_BEHAVIOR=throw
+RUN sha256sum yarn.lock > /tmp/yarn.sha && \
+    node .yarn/releases/yarn-3.2.1.cjs install --immutable && \
+    node .yarn/releases/yarn-3.2.1.cjs workspace server run build && \
+    sha256sum -c /tmp/yarn.sha
 
-COPY ./packages/server/ ./packages/server/
+# Stage only the native shared library absent in the previous .NET image.
+# Record its originating package and hashes; copied files are not necessarily
+# visible as installed packages in an image scanner.
+RUN set -eu; \
+    lib="$(ldd /usr/local/bin/node | awk '$1 == "libatomic.so.1" {print $3}')"; \
+    test -f "$lib"; mkdir -p /node-runtime; \
+    cp -L "$lib" /node-runtime/libatomic.so.1; \
+    dpkg-query -W libatomic1 > /node-runtime/origin.txt; \
+    sha256sum /usr/local/bin/node /node-runtime/libatomic.so.1 >> /node-runtime/origin.txt; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) multiarch=x86_64-linux-gnu ;; \
+      arm64) multiarch=aarch64-linux-gnu ;; \
+      *) echo "Unsupported native architecture" >&2; exit 1 ;; \
+    esac; \
+    install -d -m 0755 "/node-runtime/system-libs/$multiarch"; \
+    install -m 0444 /node-runtime/libatomic.so.1 "/node-runtime/system-libs/$multiarch/libatomic.so.1"
 
-WORKDIR /usr/app/packages/server
-RUN yarn build
-COPY .env ./dist/
+# Prepare all new directory trees with searchable directory modes in a shell-capable stage.
+# Applying a file-only 0444 COPY mode to a new destination can prevent traversal
+# through automatically created parents. Stage directory and file modes separately.
+COPY --from=source /src/tools/container/support/bootstrap.cjs /src/tools/container/support/runtime-probe.cjs /layout/support/
+RUN set -eu; \
+    install -d -m 0755 /layout/app/server /layout/app/client/build /layout/diagnostics /layout/bin /layout/markers; \
+    install -d -m 0700 /layout/data; \
+    install -m 0600 /dev/null /layout/data/.volume-marker; \
+    install -m 0444 /dev/null /layout/markers/empty; \
+    install -m 0444 /dev/null /layout/app/.env; \
+    install -m 0444 /layout/support/bootstrap.cjs /layout/app/server/bootstrap.cjs; \
+    install -m 0444 /layout/support/runtime-probe.cjs /layout/diagnostics/runtime-probe.cjs; \
+    install -m 0444 /node-runtime/origin.txt /layout/diagnostics/node-runtime-origin.txt; \
+    install -m 0555 /usr/local/bin/node /layout/bin/node; \
+    chmod 0755 /layout/app /layout/app/client /layout/app/client/build /layout/app/server /layout/diagnostics /layout/bin
 
-WORKDIR /usr/app/
-COPY ./packages/client/ ./packages/client
+FROM ${SDK_IMAGE} AS generator-build
+WORKDIR /src
+COPY --from=source /src/ ./
 
-#####
+# Restore all three locked projects. No workstation bin/obj or prebuilt WASM
+# is included. Fail if NuGet cannot complete its sources/vulnerability audit.
+RUN set -eu; \
+    sha256sum Generator/packages.lock.json IsoPatcher/packages.lock.json IsoPatcher.Wasm/packages.lock.json > /tmp/nuget.sha; \
+    for project in Generator/TPRandomizer.csproj IsoPatcher/Generator.csproj IsoPatcher.Wasm/IsoPatcher.Wasm.csproj; do \
+      dotnet restore "$project" --locked-mode -p:Configuration=Release -p:NuGetAudit=true -p:NuGetAuditMode=all > /tmp/restore.log 2>&1 || { cat /tmp/restore.log; exit 1; }; \
+      cat /tmp/restore.log; \
+      if grep -Ei 'NU(1801|190[0-5]|1301)' /tmp/restore.log; then exit 1; fi; \
+      sha256sum -c /tmp/nuget.sha; \
+    done; \
+    for project in Generator/TPRandomizer.csproj IsoPatcher.Wasm/IsoPatcher.Wasm.csproj; do \
+      case "$project" in Generator/*) output=/publish ;; *) output=/wasm-publish ;; esac; \
+      dotnet publish "$project" -c Release --no-restore -o "$output" > /tmp/publish.log 2>&1 || { cat /tmp/publish.log; exit 1; }; \
+      cat /tmp/publish.log; \
+      if grep -Ei 'NU(1801|190[0-5]|1301)' /tmp/publish.log; then exit 1; fi; \
+      sha256sum -c /tmp/nuget.sha; \
+    done; \
+    chmod -R a+rX,go-w /publish; \
+    test -x /publish/TPRandomizer; \
+    grep -q '"tfm": "net10.0"' /publish/TPRandomizer.runtimeconfig.json
 
-FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build
-WORKDIR /usr/app/generatorSrc
+# Preserve the native generator runtime data layout, without copying C# source.
+WORKDIR /src/Generator
+RUN set -eu; \
+    mkdir -p /game-data; \
+    find Assets World Translations -type f \( -name '*.jsonc' -o -name '*.json' -o -name '*.toml' -o -path 'Assets/banner_seed.raw' \) \
+      -exec cp --parents -t /game-data/ '{}' +; \
+    chmod -R a+rX,go-w /game-data
 
-# copy csproj and restore as distinct layers
-COPY ./Generator .
-RUN dotnet restore "./TPRandomizer.csproj" --disable-parallel
+# Existing managed runtime smoke probe; not retained in final image.
+WORKDIR /probe-src
+COPY --from=source /src/tools/container/support/Probe.csproj /src/tools/container/support/Probe.cs /src/tools/container/support/packages.lock.json ./
+RUN dotnet restore Probe.csproj --locked-mode -p:NuGetAudit=true -p:NuGetAuditMode=all && \
+    dotnet publish Probe.csproj -c Release --no-restore -o /probe-out
 
-# copy and publish app and libraries
-RUN dotnet publish "./TPRandomizer.csproj" -c release -o /app/generator --no-restore
+FROM source AS web-build
+COPY --from=generator-build /wasm-publish/ /wasm-publish/
+# The stage tool expects the editable modules at their normal repository path.
+# Locate the framework in the fresh SDK output, not in the workstation tree.
+RUN set -eu; \
+    framework="$(find /wasm-publish -type f -path '*/_framework/dotnet.js')"; \
+    test -n "$framework" && test -f "$framework"; \
+    python -B tools/wasm/stage.py \
+      --framework "$(dirname "$framework")" \
+      --assets /src/mod_assets \
+      --definitions /src/IsoPatcher/patch_files \
+      --patch-root /src/patches \
+      --upstream /src/tools/wasm/upstream \
+      --site /src/packages/client/js/iso-patcher; \
+    mkdir /public; \
+    cd /src/packages/client; \
+    cp -R index.html getseed.html getseed.js script.js favicon.png css img js /public/; \
+    chmod -R a+rX,go-w /public
 
-# RUN mkdir /app/generator/Generator
-RUN cp -R World /app/generator/World
-RUN cp -R Translations /app/generator/Translations
-RUN mkdir -p /app/generator/Assets/Sound
-RUN cp -R Assets/Sound/BackgroundMusic.jsonc /app/generator/Assets/Sound/BackgroundMusic.jsonc
-RUN mkdir -p /app/generator/Assets/Entrances
-RUN cp -R Assets/Entrances/EntranceTable.jsonc /app/generator/Assets/Entrances/EntranceTable.jsonc
-RUN mkdir -p /app/generator/Assets/CheckMetadata
-RUN cp -R Assets/CheckMetadata/Gamecube /app/generator/Assets/CheckMetadata
-RUN cp -R Assets/CheckMetadata/Wii1.0 /app/generator/Assets/CheckMetadata
-RUN cp -R Assets/HintDistributions /app/generator/Assets/HintDistributions
-RUN cp -R Assets/gci /app/generator/Assets/gci
-RUN cp -R Assets/bootloader /app/generator/Assets/bootloader
-RUN cp -R Assets/patch /app/generator/Assets/patch
-RUN cp -R Assets/rels /app/generator/Assets/rels
-
-FROM mcr.microsoft.com/dotnet/runtime:8.0-alpine
-
-################################################################################
-# Partial copy from
-# https://github.com/nodejs/docker-node/blob/main/22/alpine3.21/Dockerfile in
-# order to install Node so it is available in the image. This Node version
-# matches what was used in node:lts-alpine at the time of this change
-# (2024/12/10).
-################################################################################
-ENV NODE_VERSION 22.12.0
-
-RUN addgroup -g 1000 node \
-	&& adduser -u 1000 -G node -s /bin/sh -D node \
-	&& apk add --no-cache \
-	libstdc++ \
-	&& apk add --no-cache --virtual .build-deps \
-	curl \
-	&& ARCH= OPENSSL_ARCH='linux*' && alpineArch="$(apk --print-arch)" \
-	&& case "${alpineArch##*-}" in \
-	x86_64) ARCH='x64' CHECKSUM="43532120bad06cdea17c2ffba81ebfcff4611532a3569ef996faa39aadcbc759" OPENSSL_ARCH=linux-x86_64;; \
-	x86) OPENSSL_ARCH=linux-elf;; \
-	aarch64) OPENSSL_ARCH=linux-aarch64;; \
-	arm*) OPENSSL_ARCH=linux-armv4;; \
-	ppc64le) OPENSSL_ARCH=linux-ppc64le;; \
-	s390x) OPENSSL_ARCH=linux-s390x;; \
-	*) ;; \
-	esac \
-	&& if [ -n "${CHECKSUM}" ]; then \
-	set -eu; \
-	curl -fsSLO --compressed "https://unofficial-builds.nodejs.org/download/release/v$NODE_VERSION/node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz"; \
-	echo "$CHECKSUM  node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz" | sha256sum -c - \
-	&& tar -xJf "node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz" -C /usr/local --strip-components=1 --no-same-owner \
-	&& ln -s /usr/local/bin/node /usr/local/bin/nodejs; \
-	else \
-	echo "Building from source" \
-	# backup build
-	&& apk add --no-cache --virtual .build-deps-full \
-	binutils-gold \
-	g++ \
-	gcc \
-	gnupg \
-	libgcc \
-	linux-headers \
-	make \
-	python3 \
-	py-setuptools \
-	# use pre-existing gpg directory, see https://github.com/nodejs/docker-node/pull/1895#issuecomment-1550389150
-	&& export GNUPGHOME="$(mktemp -d)" \
-	# gpg keys listed at https://github.com/nodejs/node#release-keys
-	&& for key in \
-	C0D6248439F1D5604AAFFB4021D900FFDB233756 \
-	DD792F5973C6DE52C432CBDAC77ABFA00DDBF2B7 \
-	CC68F5A3106FF448322E48ED27F5E38D5B0A215F \
-	8FCCA13FEF1D0C2E91008E09770F7A9A5AE15600 \
-	890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4 \
-	C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C \
-	108F52B48DB57BB0CC439B2997B01419BD92F80A \
-	A363A499291CBBC940DD62E41F10027AF002F8B0 \
-	; do \
-	gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$key" || \
-	gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key" ; \
-	done \
-	&& curl -fsSLO --compressed "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION.tar.xz" \
-	&& curl -fsSLO --compressed "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt.asc" \
-	&& gpg --batch --decrypt --output SHASUMS256.txt SHASUMS256.txt.asc \
-	&& gpgconf --kill all \
-	&& rm -rf "$GNUPGHOME" \
-	&& grep " node-v$NODE_VERSION.tar.xz\$" SHASUMS256.txt | sha256sum -c - \
-	&& tar -xf "node-v$NODE_VERSION.tar.xz" \
-	&& cd "node-v$NODE_VERSION" \
-	&& ./configure \
-	&& make -j$(getconf _NPROCESSORS_ONLN) V= \
-	&& make install \
-	&& apk del .build-deps-full \
-	&& cd .. \
-	&& rm -Rf "node-v$NODE_VERSION" \
-	&& rm "node-v$NODE_VERSION.tar.xz" SHASUMS256.txt.asc SHASUMS256.txt; \
-	fi \
-	&& rm -f "node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz" \
-	# Remove unused OpenSSL headers to save ~34MB. See this NodeJS issue: https://github.com/nodejs/node/issues/46451
-	&& find /usr/local/include/node/openssl/archs -mindepth 1 -maxdepth 1 ! -name "$OPENSSL_ARCH" -exec rm -rf {} \; \
-	&& apk del .build-deps \
-	# smoke tests
-	&& node --version \
-	&& npm --version
-
-ENV YARN_VERSION 1.22.22
-
-RUN apk add --no-cache --virtual .build-deps-yarn curl gnupg tar \
-	# use pre-existing gpg directory, see https://github.com/nodejs/docker-node/pull/1895#issuecomment-1550389150
-	&& export GNUPGHOME="$(mktemp -d)" \
-	&& for key in \
-	6A010C5166006599AA17F08146C2130DFD2497F5 \
-	; do \
-	gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$key" || \
-	gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key" ; \
-	done \
-	&& curl -fsSLO --compressed "https://yarnpkg.com/downloads/$YARN_VERSION/yarn-v$YARN_VERSION.tar.gz" \
-	&& curl -fsSLO --compressed "https://yarnpkg.com/downloads/$YARN_VERSION/yarn-v$YARN_VERSION.tar.gz.asc" \
-	&& gpg --batch --verify yarn-v$YARN_VERSION.tar.gz.asc yarn-v$YARN_VERSION.tar.gz \
-	&& gpgconf --kill all \
-	&& rm -rf "$GNUPGHOME" \
-	&& mkdir -p /opt \
-	&& tar -xzf yarn-v$YARN_VERSION.tar.gz -C /opt/ \
-	&& ln -s /opt/yarn-v$YARN_VERSION/bin/yarn /usr/local/bin/yarn \
-	&& ln -s /opt/yarn-v$YARN_VERSION/bin/yarnpkg /usr/local/bin/yarnpkg \
-	&& rm yarn-v$YARN_VERSION.tar.gz.asc yarn-v$YARN_VERSION.tar.gz \
-	&& apk del .build-deps-yarn \
-	# smoke test
-	&& yarn --version \
-	&& rm -rf /tmp/*
-################################################################################
-# End copied lines to install Node
-################################################################################
-
-
-# Install nginx. Maybe don't need curl and vim, though vim could potentially be handy.
-# 'icu' packages are to support languages other than 'invariant'.
-RUN apk update \
-	&& apk add --no-cache nginx curl vim icu-data-full icu-libs
-
-WORKDIR /app
-COPY --from=build /app .
-COPY .env ./generator
-# ENTRYPOINT ["dotnet", "dotnetapp.dll"]
-
-# CMD ["sleep", "infinity"]
-
-
-COPY --from=packages-build /usr/app/packages/client /usr/app/client/build
-COPY --from=packages-build /usr/app/packages/server/dist /usr/app/server
-
-WORKDIR /usr/app/server
-
-ENV TPRGEN_ENV=production
-ENV NODE_ENV=production
-
-# EXPOSE 3500
-
-COPY ./nginx.conf /usr/nginx.conf
-COPY ./start.sh /usr/start.sh
-RUN chmod +x /usr/start.sh
-
+FROM ${RUNTIME_IMAGE} AS production
 ARG IMAGE_VERSION
-ENV IMAGE_VERSION $IMAGE_VERSION
-
 ARG GIT_COMMIT
-ENV GIT_COMMIT $GIT_COMMIT
-
-# CMD ["node", "bundle.js"]
-CMD ["/usr/start.sh"]
+ENV NODE_ENV=production TPRGEN_ENV=production \
+    IMAGE_VERSION=${IMAGE_VERSION} GIT_COMMIT=${GIT_COMMIT} \
+    TPRGEN_VOLUME_ROOT=/data TPRGEN_GENERATOR_ROOT=/app/generator \
+    TPRGEN_GENERATOR_EXE=/app/generator/TPRandomizer SERVER_PORT=3500 \
+    HOME=/tmp DOTNET_CLI_HOME=/tmp DOTNET_EnableDiagnostics=0 \
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
+# No shell, package installation, ldconfig, or root RUN in final stage.
+COPY --from=node-build --chown=10001:10001 --chmod=0700 /layout/data/ /data/
+COPY --from=node-build --chown=0:0 /layout/app/ /usr/app/
+COPY --from=node-build --chown=0:0 /layout/markers/empty /env_config
+COPY --from=node-build --chown=0:0 /layout/bin/ /usr/local/bin/
+# Use the standard glibc multiarch library directory; the staged tree contains
+# only libatomic.so.1 and its containing directory, no other Debian libraries.
+COPY --from=node-build --chown=0:0 /node-runtime/system-libs/ /usr/lib/
+COPY --from=node-build --chown=0:0 /layout/diagnostics/ /usr/share/tprgen/
+COPY --from=node-build /src/packages/server/dist/bundle.js /usr/app/server/bundle.js
+COPY --from=generator-build /publish/ /app/generator/
+COPY --from=generator-build /game-data/ /app/generator/
+COPY --from=web-build /public/ /usr/app/client/build/
+WORKDIR /usr/app/server
+USER 10001:10001
+# Explicit path/permission diagnostics before module resolution.
+RUN ["/usr/local/bin/node","-e","const fs=require('node:fs'),a=require('node:assert/strict'); for(const p of ['/usr/app','/usr/app/server','/usr/app/client/build','/usr/share/tprgen','/app/generator']){const s=fs.statSync(p);a.equal(s.uid,0,p);a.equal(s.mode&0o022,0,p);fs.accessSync(p,fs.constants.R_OK|fs.constants.X_OK);console.log(p,(s.mode&0o777).toString(8));} for(const p of ['/usr/app/.env','/env_config','/usr/app/server/bootstrap.cjs','/usr/share/tprgen/runtime-probe.cjs','/usr/share/tprgen/node-runtime-origin.txt']){const s=fs.statSync(p);a.equal(s.uid,0,p);a.equal(s.mode&0o777,0o444,p);fs.accessSync(p,fs.constants.R_OK);console.log(p,(s.mode&0o777).toString(8));}"]
+# BuildKit mounts the managed probe artifacts for this RUN only.
+RUN --mount=type=bind,from=generator-build,source=/probe-out,target=/opt/tprgen/probe ["/usr/local/bin/node","/usr/share/tprgen/runtime-probe.cjs","--build"]
+EXPOSE 3500
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 CMD ["/usr/local/bin/node","-e","fetch('http://127.0.0.1:3500/js/iso-patcher/release-manifest.json').then(r=>{if(!r.ok)process.exit(1);return r.json()}).then(j=>{if(j.schema!==1)process.exit(1)}).catch(()=>process.exit(1))"]
+ENTRYPOINT ["/usr/local/bin/node","/usr/app/server/bootstrap.cjs"]
+CMD []

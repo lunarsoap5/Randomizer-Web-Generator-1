@@ -1,37 +1,27 @@
 <!doctype html>
 <html>
-  <head>
+<head>
     <link rel="icon" target="_blank" href="/favicon.png" />
     <title>TP Randomizer</title>
     <meta property="og:title" content="Twilight Princess Randomizer" />
     <meta property="og:url" content="https://rando.zeldatp.net/" />
-    <meta
-      property="og:image"
-      content="https://rando.zeldatp.net/img/logo.png"
-    />
-    <meta
-      property="og:description"
-      content="The official Twilight Princess Randomizer website! From download to setup and even tools!"
-    />
-    <link
-      rel="stylesheet"
-      target="_blank"
-      href="/css/modern-normalize.min.css"
-    />
+    <meta property="og:image"
+          content="https://rando.zeldatp.net/img/logo.png" />
+    <meta property="og:description"
+          content="The official Twilight Princess Randomizer website! From download to setup and even tools!" />
+    <link rel="stylesheet"
+          target="_blank"
+          href="/css/modern-normalize.min.css" />
     <link rel="stylesheet" target="_blank" href="/css/style.css" />
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css"
-    />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css"
-    />
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" />
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" />
     <script src="/js/lib/lodash.toarray.js"></script>
     <script src="/js/lib/jquery-3.6.0.js"></script>
-    <script src="/js/shared.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
-  </head>
+    <script src="/js/shared.js"></script>
+</head>
   <body>
     <header>
       <a href="#" class="logo"></a>
@@ -78,28 +68,6 @@
     <!-- GIT_COMMIT -->
     <!-- USER_ID -->
     <!-- SYSTEM_PRESETS -->
-    <script>
-      function tabControl(evt, cityName) {
-        // Declare all variables
-        var i, tabcontent, tablinks;
-
-        // Get all elements with class="tabcontent" and hide them
-        tabcontent = document.getElementsByClassName('tabcontent');
-        for (i = 0; i < tabcontent.length; i++) {
-          tabcontent[i].style.display = 'none';
-        }
-
-        // Get all elements with class="tablinks" and remove the class "active"
-        tablinks = document.getElementsByClassName('tablinks');
-        for (i = 0; i < tablinks.length; i++) {
-          tablinks[i].className = tablinks[i].className.replace(' active', '');
-        }
-
-        // Show the current tab, and add an "active" class to the button that opened the tab
-        document.getElementById(cityName).style.display = 'block';
-        evt.currentTarget.className += ' active';
-      }
-    </script>
     <img src="/img/logo.jpg" class="randomizer-logo" />
     <div class="mainContentWrapper">
       <div class="blackbg">
@@ -969,55 +937,55 @@
             <div class="tab">
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Forest')"
+                data-dungeon="Forest"
               >
                 Forest
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Mines')"
+                data-dungeon="Mines"
               >
                 Mines
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Lakebed')"
+                data-dungeon="Lakebed"
               >
                 Lakebed
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Arbiters')"
+                data-dungeon="Arbiters"
               >
                 Arbiters
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Snowpeak')"
+                data-dungeon="Snowpeak"
               >
                 Snowpeak
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Time')"
+                data-dungeon="Time"
               >
                 Time
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'City')"
+                data-dungeon="City"
               >
                 City
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Palace')"
+                data-dungeon="Palace"
               >
                 Palace
               </button>
               <button
                 class="dungeonTablinks"
-                onclick="openDungeon(event, 'Hyrule')"
+                data-dungeon="Hyrule"
               >
                 Hyrule
               </button>

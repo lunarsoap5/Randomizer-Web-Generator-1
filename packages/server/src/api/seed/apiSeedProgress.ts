@@ -2,6 +2,8 @@ import express from 'express';
 import { checkProgress } from 'src/generationQueues';
 import { SeedGenProgress } from 'src/SeedGenStatus';
 
+import { isSeedId } from '../../security';
+
 enum SeedProgressError {
   NotFound = 'NotFound',
   GenerationError = 'GenerationError',
@@ -17,7 +19,7 @@ function apiSeedProgress(req: express.Request, res: express.Response) {
 
   const { id } = req.params;
 
-  if (!id || id.indexOf('/') > 0) {
+  if (!isSeedId(id)) {
     // Can update this to be more robust, but slash check is meant to prevent
     // possibility of client trying to check for files on the server machine.
     res.status(400).send({ error: 'Malformed request.' });
@@ -25,7 +27,7 @@ function apiSeedProgress(req: express.Request, res: express.Response) {
   }
 
   const { error, seedGenStatus, seedName, seedGenProgress, queuePos } =
-    checkProgress(id, true);
+    checkProgress(id, true, userId);
 
   if (error) {
     return res.send({

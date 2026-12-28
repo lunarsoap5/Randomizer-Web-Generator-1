@@ -43,9 +43,21 @@ namespace TPRandomizer
                     Randomizer.CreateInputJson(args[1], args[2], args[3], seed);
                     break;
                 }
-                case "generate_final_output2":
-                    // seedId, fileCreationSettingsString
-                    Randomizer.GenerateFinalOutput2(args[1], args[2]);
+                case "generate_resolved_iso_data":
+                {
+                    if (args.Length != 3)
+                        throw new ArgumentException("Expected seed id and file creation settings.");
+                    var data = Randomizer.GenerateResolvedIsoData(args[1], args[2]);
+                    using (Stream output = Console.OpenStandardOutput())
+                        data.WriteFrame(output);
+                    break;
+                }
+                // Web server startup checks that a rebuilt generator can load the
+                // configured race secret. No digest, secret, or seed data is emitted.
+                case "check_race_security":
+                    if (args.Length != 1 || Global.seedHashSecret.Length < 32)
+                        throw new InvalidOperationException("Invalid race security configuration.");
+                    Console.Write("TPR_RACE_SECURITY_V1");
                     break;
                 case "print_ui_data":
                     Console.WriteLine(Helper.GetUiDataJson());

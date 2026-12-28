@@ -1371,24 +1371,21 @@
     }
   });
 
-  function fetchWrapper(resource, init = {}) {
-    const newInit = init || {};
-    newInit.headers = init.headers || {};
-
-    if (!newInit.headers.Accept) {
-      newInit.headers.Accept = 'application/json';
+  async function fetchWrapper(resource, init = {}) {
+    // Never attach a browser bearer token to an external URL or follow redirects.
+    const target = new URL(resource, window.location.href);
+    if (target.origin !== window.location.origin || !target.pathname.startsWith('/api/') ||
+        target.username || target.password) {
+      throw new Error('Authenticated requests must target this site API.');
     }
-
-    if (!newInit.headers['Content-Type']) {
-      newInit.headers['Content-Type'] = 'application/json';
-    }
-
-    if (!newInit.headers.Authorization) {
-      newInit.headers.Authorization = `Bearer ${userJwt}`;
-    }
-
-    return fetch(resource, newInit).then((res) => {
-      if (res.status === 403) {
+    const headers = new Headers(init?.headers);
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+    if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${userJwt}`);
+    const newInit = { ...init, headers, mode: 'same-origin', credentials: 'same-origin',
+      redirect: 'error', cache: 'no-store' };
+    return fetch(target.href, newInit).then((res) => {
+      if (res.status === 403 && res.headers.get('X-TPR-Auth-Invalid') === '1') {
         try {
           localStorage.removeItem('jwt');
         } catch (e) {
@@ -1732,37 +1729,7 @@
     return encodeBitStringTo6BitsString(bitString);
   }
 
-  function callCreateGci(fileCreationSettings, cb) {
-    let promise = window.tpr.shared
-      .fetch('/api/final', {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          fileCreationSettings,
-        }),
-      })
-      .then((response) => response.json());
-    if (cb) {
-      promise
-        .then(({ error, data }) => {
-          cb(error, data);
-        })
-        .catch((err) => {
-          cb(err);
-        });
-    } else {
-      return promise.then(({ error, data }) => {
-        if (error) {
-          throw error;
-        }
-
-        return data;
-      });
-    }
-  }
+  // Phase 12F.2: legacy file download client removed.
 
   window.tpr = window.tpr || {};
   window.tpr.shared = {
@@ -1778,7 +1745,6 @@
     setSlidersToMin,
     hexStrToBits,
     genFcSettingsString,
-    callCreateGci,
   };
 })();
 

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "releases": [
+    {
+      "id": "GZ2E01-r0",
+      "gameId": "GZ2E01",
+      "disc": 0,
+      "revision": 0,
+      "region": "USA",
+      "bytes": 1459978240,
+      "file": "base.patch",
+      "sha256": "9FCB49404371B673AAF67E8D083F0BDB4EA9733C1FE45857E4FEB49EF4231CEE",
+      "sourceDol": "E7F197436815E66C4A11DF3D7BD557D66083B641FF8A8E76439F3CABA7AE60E8",
+      "outputDol": "40FD7E41AC3E11F47E5E36294C5230FE404BA9E426A2E455A5F1C6382A503CE6"
+    }
+  ]
+}

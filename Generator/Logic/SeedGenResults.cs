@@ -72,11 +72,11 @@ namespace TPRandomizer
             this.requiredDungeons = (byte)output["reqDungeons"];
             this.spheres = DecodeSpheres((string)output["spheres"]);
             this.entrances = DecodeEntrances((string)output["entrances"]);
-            this.customMsgData = CustomMsgData.Decode(
+            /*this.customMsgData = CustomMsgData.Decode(
                 decodedSSettings,
                 itemPlacements,
                 (string)output["customMsg"]
-            );
+            );*/
         }
 
         public static string EncodeEntrances(SharedSettings sSettings)
@@ -554,7 +554,7 @@ namespace TPRandomizer
                 root.Add("requiredDungeons", GetRequiredDungeonsStringList());
                 root.Add("shuffledEntrances", GetShuffledEntrancesStringList());
                 root.Add("itemPlacements", sortedCheckNameToItemNameDict);
-                root.Add("hints", customMsgData.GetDictForSpoiler());
+                //root.Add("hints", customMsgData.GetDictForSpoiler());
                 root.Add("spheres", GetSpheresForSpoiler());
             }
 
@@ -894,10 +894,10 @@ namespace TPRandomizer
                 return DecodeEntrances(encodedString);
             }
 
-            public void SetCustomMsgData(CustomMsgData customMsgData)
+           /* public void SetCustomMsgData(CustomMsgData customMsgData)
             {
                 this.customMsgData = customMsgData.Encode();
-            }
+            }*/
 
             public override string ToString()
             {

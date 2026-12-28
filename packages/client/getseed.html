@@ -348,17 +348,7 @@
         <div id="info" style="font-size: 12px; display: none"></div>
 
         <div id="filename" style="font-size: 32px; text-align: center"></div>
-        <div
-          id="wiiFilename"
-          style="
-            font-size: 24px;
-            text-align: center;
-            color: rgba(255, 255, 255, 0.9);
-            padding-top: 8px;
-            font-style: italic;
-            display: none;
-          "
-        ></div>
+        <!-- Phase 12F.2: legacy Wii display retired. -->
 
         <table class="getSeedTable">
           <tbody>
@@ -1519,51 +1509,7 @@
         />
 
         <div class="downloadOptionsParent">
-          <div style="font-size: 18px; margin-bottom: 12px">
-            GCI File Download Options
-          </div>
-          <div id="downloadOptionsRegionFilterGroup"></div>
-          <div
-            id="downloadOptionsLanguageFilterGroup"
-            style="display: none"
-          ></div>
-          <div
-            id="translationsWarning"
-            class="alert alert-warning"
-            style="padding: 8px; margin-bottom: 8px; display: none"
-          >
-            Custom text will be mostly English until more translations are done
-            in a future update.
-          </div>
-          <div id="downloadOptionsSpoilerCheckboxParent"></div>
-
-          <button id="create" class="primaryButton" style="margin-top: 16px">
-            Get Download Link
-          </button>
-
-          <div id="downloadsParent" style="padding: 24px 0 0px; display: none">
-            <div
-              id="preparingDownloadLinkRow"
-              class="preparingDownloadLinkRow"
-              style="display: none"
-            >
-              <div
-                class="spinner-border"
-                role="status"
-                style="margin-right: 24px; color: rgb(8, 92, 161)"
-              ></div>
-              <div>Preparing download link ...</div>
-            </div>
-
-            <div id="downloadLinkParent" style="display: none"></div>
-            <div
-              id="downloadLinkError"
-              class="downloadLinkError"
-              style="display: none"
-            ></div>
-          </div>
-          <!-- style="padding: 40px 24px 0px; display: none" -->
-          <hr />
+          <!-- Phase 12F.2: ISO-only file creation. -->
           <div style="font-size: 18px; margin-bottom: 12px; margin-top: 12px">
             ISO Patching Options
           </div>
@@ -1868,6 +1814,6 @@
 
     <script src="/getseed.js"></script>
     <script src="/js/tooltip.js"></script>
-    <script src="/js/patcher/patcher_app.js"></script>
+    <script type="module" src="/js/iso-patcher/app.mjs"></script>
   </body>
 </html>

@@ -19,12 +19,12 @@ export function filterKeys(
   const keysToFilterDict = keysArr.reduce(
     (acc: { [key: string]: any }, key: string) => {
       acc[key] = true;
-      if (obj.hasOwnProperty(key)) {
+      if (Object.prototype.hasOwnProperty.call(obj, key)) {
         willChange = true;
       }
       return acc;
     },
-    {}
+    Object.create(null)
   );
 
   if (!willChange) {
@@ -38,7 +38,7 @@ export function filterKeys(
       }
       return newObj;
     },
-    {}
+    Object.create(null)
   );
 }
 
@@ -46,7 +46,7 @@ export function filter(
   obj: obj,
   predicate: (key: string, value: any) => boolean
 ): obj {
-  const result: obj = {};
+  const result: obj = Object.create(null);
   for (const [key, value] of Object.entries(obj)) {
     if (predicate(key, value)) {
       result[key] = value;

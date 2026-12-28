@@ -1,0 +1,85 @@
+[
+  {
+    "Directory": "res/Layout/itemicon.arc",
+    "Files": [
+      {
+        // Custom Shadow Crystal icon created by MelonSpeedruns
+        "FileName": "zz_00_shadow_crystal.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Mirror Shard icon created by MelonSpeedruns
+        "FileName": "zz_01_mirror_shard1.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Mirror Shard icon created by MelonSpeedruns
+        "FileName": "zz_02_mirror_shard2.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Mirror Shard icon created by MelonSpeedruns
+        "FileName": "zz_03_mirror_shard3.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Mirror Shard icon created by MelonSpeedruns
+        "FileName": "zz_04_mirror_shard4.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Fused Shadow icon created by MelonSpeedruns
+        "FileName": "zz_05_fused_shadow1.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Fused Shadow icon created by MelonSpeedruns
+        "FileName": "zz_06_fused_shadow2.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Fused Shadow icon created by MelonSpeedruns
+        "FileName": "zz_07_fused_shadow3.bti",
+        "Subdirectory": "timg"
+      },
+      {
+        // Custom Sketch icron created by Lunar
+        "FileName": "zz_08_kakioki_48.bti",
+        "Subdirectory": "timg"
+      }
+    ]
+  },
+  {
+    "Directory": "mod",
+    "Files": [
+      {
+        // Seed file that has settings/dynamic replacements
+        "FileName": "seed.bin"
+      }
+    ]
+  },
+  {
+    "Directory": "res/Object",
+    "Files": [
+      {
+        // Custom Forest Temple Small Key created by Skilar
+        "FileName": "T_gD_Fkey.arc"
+      }
+    ]
+  },
+  {
+    "Directory": "res/CardIcon/cardicon.arc",
+    "Files": [
+      {
+        // Custom Memory Card Banner created by Isaac
+        "FileName": "zelda2_gc_banner.bti",
+        "Subdirectory": ""
+      },
+      {
+        // Custom Memory Card Banner created by Isaac
+        "FileName": "zelda2_gc_icon.bti",
+        "Subdirectory": ""
+      }
+    ]
+  }
+]

@@ -467,7 +467,10 @@ function onDomContentLoaded() {
 
   setSettingsString();
   // Set the "Forest" dungeon item tab to be the default one open.
-  openDungeon(event, 'Forest');
+  document.querySelectorAll('.dungeonTablinks[data-dungeon]').forEach(button => {
+    button.addEventListener('click', evt => openDungeon(evt, button.dataset.dungeon));
+  });
+  document.querySelector('.dungeonTablinks[data-dungeon="Forest"]').click();
 
   // If returning back from the seed page, the browser will fill in the state.
   // This updates the string after the browser updates all of the fields to
@@ -1691,7 +1694,7 @@ function doGenerateCall(isRaceSeed) {
         generateCallInProgress = false;
         console.error('`/api/seed/generate` error:');
         if (error.message) {
-          showGeneratingModalError(`Error:\n${error}`);
+          showGeneratingModalError(`Error:\n${error.message}`);
         } else if (error.seedId) {
           showGenModalOngoingRequestError(error.seedId, error.canCancel);
         } else {
@@ -2311,7 +2314,6 @@ function initGeneratingModal() {
         // expose stack trace
         body: JSON.stringify({
           seedId: ongoingRequestId,
-          userId: userJwt,
           // requesterHash: requesterHash + 'a',
           requesterHash,
         }),

@@ -8,9 +8,9 @@ import { SeedGenProgress } from 'src/SeedGenStatus';
 import { PRESETS } from './presets';
 
 export function apiPresets(req: express.Request, res: express.Response) {
-  const { apiToken } = req;
+  const { isService } = req;
 
-  if (!apiToken) {
+  if (!isService) {
     res.status(403).send({ error: 'Forbidden' });
     return;
   }

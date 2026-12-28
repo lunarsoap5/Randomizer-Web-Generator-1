@@ -1,8 +1,16 @@
+# Build only. No secrets, data mounts, or deployed service configuration.
 services:
   tpr-generator:
+    image: tpr-generator:${IMAGE_VERSION:?Set IMAGE_VERSION}
+    platform: ${TPR_PLATFORM:-linux/amd64}
     build:
       context: .
+      target: production
       args:
-        IMAGE_VERSION: ${IMAGE_VERSION}
-        GIT_COMMIT: ${GIT_COMMIT}
-    container_name: tprgen
+        IMAGE_VERSION: ${IMAGE_VERSION:?Set IMAGE_VERSION}
+        GIT_COMMIT: ${GIT_COMMIT:?Set GIT_COMMIT}
+        # Reviewed base references from the successful Phase 13B build.
+        NODE_IMAGE: docker.io/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+        SDK_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60
+        RUNTIME_IMAGE: mcr.microsoft.com/dotnet/runtime:10.0-noble-chiseled-extra@sha256:9f6e8a4538c9480e1b8c5708ca42ab7396bfee0f7cbe4b823573b6280998a817
+        PYTHON_IMAGE: docker.io/library/python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7

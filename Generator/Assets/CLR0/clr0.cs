@@ -361,28 +361,26 @@ namespace TPRandomizer.Assets.CLR0
                                             }
                                             if (!isInList)
                                             {
-                                                BmdTextureAssociation newAssociation =
-                                                    new(
-                                                        (byte)RecolorId.CMPR,
-                                                        modification.bmdFile,
-                                                        new List<string>(),
-                                                        modification.archiveIndex,
-                                                        modification.directory
-                                                    );
-                                                newAssociation.textures.Add(modification.texture);
-                                                textureAssociations.Add(newAssociation);
-                                            }
-                                        }
-                                        else
-                                        {
-                                            BmdTextureAssociation newAssociation =
-                                                new(
+                                                BmdTextureAssociation newAssociation = new(
                                                     (byte)RecolorId.CMPR,
                                                     modification.bmdFile,
                                                     new List<string>(),
                                                     modification.archiveIndex,
                                                     modification.directory
                                                 );
+                                                newAssociation.textures.Add(modification.texture);
+                                                textureAssociations.Add(newAssociation);
+                                            }
+                                        }
+                                        else
+                                        {
+                                            BmdTextureAssociation newAssociation = new(
+                                                (byte)RecolorId.CMPR,
+                                                modification.bmdFile,
+                                                new List<string>(),
+                                                modification.archiveIndex,
+                                                modification.directory
+                                            );
                                             newAssociation.textures.Add(modification.texture);
                                             textureAssociations.Add(newAssociation);
                                         }
@@ -469,6 +467,26 @@ namespace TPRandomizer.Assets.CLR0
             clr0Raw.AddRange(rawRGBRaw);
 
             return clr0Raw;
+        }
+
+        public static IsoRgba ReadRgb(Clr0Entry entry)
+        {
+            if (entry == null)
+                return null;
+            if (entry.recolorType != RecolorType.Rgb)
+                throw new InvalidOperationException("Expected resolved RGB setting.");
+            uint rgb = entry.getResult().basicDataEntry;
+            return new IsoRgba((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        }
+
+        public static IsoRgba GenerateRandomColor()
+        {
+            return new IsoRgba(
+                (byte)Random.Shared.Next(0, 256),
+                (byte)Random.Shared.Next(0, 256),
+                (byte)Random.Shared.Next(0, 256),
+                255
+            );
         }
     }
 }

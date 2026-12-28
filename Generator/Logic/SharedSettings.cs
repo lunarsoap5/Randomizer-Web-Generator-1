@@ -131,6 +131,10 @@ namespace TPRandomizer
         public List<Trick> logicalTricks { get; set; }
         public List<(string, Item)> plandoChecks { get; set; }
 
+        public bool returnMoneyToChest { get; set; }
+        public bool warpWithoutTransform { get; set; }
+        public bool fastBossDeaths { get; set; }
+
         public SharedSettings() { }
 
         private SharedSettings(UInt32 version, string bits)

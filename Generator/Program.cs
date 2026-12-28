@@ -19,6 +19,13 @@ namespace TPRandomizer
         [STAThread]
         static void Main(string[] args)
         {
+            // Keep stdout reserved for the binary IPC frame, including startup diagnostics.
+            if (
+                args.Length > 0
+                && (args[0] == "generate_resolved_iso_data")
+            )
+                Console.SetOut(Console.Error);
+
             // Register encoding provider so we can encode to win-1252 and shift-JIS.
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 

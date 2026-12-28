@@ -17,33 +17,9 @@
   };
 
   let pageData;
-  let creationCallInProgress;
   let picrossOpened = false;
-  let hasSelectedRegionError = false;
-  let defaultIncludeSpoilerLog = false;
 
-  function createBasicEvent() {
-    let listeners = [];
-
-    return {
-      subscribe: function (newListener) {
-        listeners.push(newListener);
-      },
-      hasListener: function (fn) {
-        return listeners.indexOf(fn) >= 0;
-      },
-      notify: function () {
-        listeners.forEach((listener) => {
-          if (typeof listener === 'function') {
-            listener();
-          }
-        });
-      },
-    };
-  }
-
-  const regionSelectedEvent = createBasicEvent();
-  const languageSelectedEvent = createBasicEvent();
+  // Phase 12F.2: no legacy download option events.
 
   const RawSettingType = {
     nineBitWithEndOfListPadding: 'nineBitWithEndOfListPadding',
@@ -197,8 +173,8 @@
       const requesterHashEl = document.getElementById('requesterHash');
       if (requesterHashEl) {
         try {
-          const requesterHash = localStorage.getItem('requesterHash');
-          if (requesterHash === requesterHashEl.value) {
+          const lastId = localStorage.getItem('lastGeneratedSeedId');
+          if (lastId === location.pathname.split('/').pop()) {
             shouldCheckProgress = true;
           }
         } catch (e) {
@@ -254,8 +230,6 @@
     initSettingsModal();
     initShareModal();
 
-    $('#create').on('click', handleCreateClick);
-
     handleSpoilerData();
 
     initCustomColorPickers();
@@ -304,41 +278,7 @@
       setCosmeticSettingFromStorage(elId);
     }
 
-    function handleToggleTranslationsWarning() {
-      let showTranslationsWarning = false;
-      if (
-        window.tpr.shared.selectedRegion !== 'USA' &&
-        window.tpr.shared.selectedLanguage !== 'English'
-      ) {
-        showTranslationsWarning =
-          window.tpr.shared.selectedRegion !== 'EUR' ||
-          window.tpr.shared.selectedLanguage !== 'Français';
-      }
-
-      $('#translationsWarning').toggle(showTranslationsWarning);
-    }
-
-    function handleRegionChange() {
-      updateLangDisplay();
-
-      handleToggleTranslationsWarning();
-    }
-
-    // Run once at startup
-    handleRegionChange();
-
-    regionSelectedEvent.subscribe(() => {
-      if (hasSelectedRegionError) {
-        hasSelectedRegionError = false;
-        $('#downloadsParent').hide();
-      }
-
-      handleRegionChange();
-    });
-
-    languageSelectedEvent.subscribe(() => {
-      handleToggleTranslationsWarning();
-    });
+    // Phase 12F.2: cosmetic restoration complete.
   }
 
   function setCosmeticSettingFromStorage(elId) {
@@ -349,7 +289,13 @@
       const fieldElement = document.getElementById(
         elId.replace('ColorPicker', '')
       );
-      const rawValue = localStorage.getItem(elId.replace('ColorPicker', ''));
+      const rawValue = localStorage.getItem(
+        elId.replace('ColorPicker', '')
+      );
+
+      if (rawValue === null) {
+          return;
+      }
       const numericValue = parseInt(rawValue, 16);
       const totalOptions = fieldElement.options.length;
 
@@ -375,96 +321,30 @@
     } else if (elId.includes('Checkbox')) {
       element.checked = localStorage.getItem(elId) === 'true';
     } else {
-      element.selectedIndex = localStorage.getItem(elId);
+      const rawValue = localStorage.getItem(elId);
+
+      if (rawValue === null) {
+          return;
+      }
+
+      const index = elId === 'bgmFieldset'
+          ? parseInt(rawValue, 10)
+          : parseInt(rawValue, 16);
+
+      if (
+          Number.isInteger(index) &&
+          index >= 0 &&
+          index < element.options.length
+      ) {
+          element.selectedIndex = index;
+      }
     }
-  }
-
-  function updateLangDisplay() {
-    const shouldShowLangSection =
-      window.tpr.shared.selectedRegion == 'All' ||
-      window.tpr.shared.selectedRegion === 'EUR';
-
-    $('#downloadOptionsLanguageFilterGroup').toggle(shouldShowLangSection);
   }
 
   function restoreDefaultFcSettings() {
-    try {
-      const fcSettingsDefault = JSON.parse(
-        window.localStorage.getItem('fcSettingsDefault')
-      );
-
-      if (window.tpr.shared.Region.hasOwnProperty(fcSettingsDefault.region)) {
-        window.tpr.shared.selectedRegion = fcSettingsDefault.region;
-      }
-
-      if (
-        window.tpr.shared.EurLanguageTag.hasOwnProperty(
-          fcSettingsDefault.eurLanguage
-        )
-      ) {
-        window.tpr.shared.selectedLanguage = fcSettingsDefault.eurLanguage;
-      }
-
-      if (typeof fcSettingsDefault.includeSpoilerLog === 'boolean') {
-        defaultIncludeSpoilerLog = fcSettingsDefault.includeSpoilerLog;
-      }
-    } catch (e) {
-      // do nothing
-    }
-
-    if (
-      !window.tpr.shared.EurLanguageTag.hasOwnProperty(
-        window.tpr.shared.selectedLanguage
-      )
-    ) {
-      pickDefaultEurLanguage();
-    }
-  }
-
-  function pickDefaultEurLanguage() {
-    let locales = navigator.languages;
-    if (locales == null) {
-      const navLang = navigator.language;
-      if (navLang != null) {
-        locales = [navLang];
-      }
-    }
-
-    const localeMapping = {
-      en: 'English',
-      de: 'Deutsch',
-      es: 'Español',
-      fr: 'Français',
-      it: 'Italiano',
-    };
-
-    if (Array.isArray(locales)) {
-      for (let i = 0; i < locales.length; i++) {
-        let locale = locales[i];
-
-        if (typeof locale === 'string') {
-          const dashIndex = locale.indexOf('-');
-          if (dashIndex >= 0) {
-            locale = locale.substring(0, dashIndex);
-          }
-
-          const lang = localeMapping[locale];
-
-          if (window.tpr.shared.EurLanguageTag.hasOwnProperty(lang)) {
-            window.tpr.shared.selectedLanguage = lang;
-            return;
-          }
-        }
-      }
-    }
-
-    if (
-      !window.tpr.shared.EurLanguageTag.hasOwnProperty(
-        window.tpr.shared.selectedLanguage
-      )
-    ) {
-      window.tpr.shared.selectedLanguage = 'English';
-    }
+    // Preserve the existing encoded fields; the only published patch is USA.
+    window.tpr.shared.selectedRegion = "USA";
+    window.tpr.shared.selectedLanguage = "English";
   }
 
   function handleSpoilerData() {
@@ -495,51 +375,9 @@
       createSpoilerLogDownload(spoilerData, rawSpoilerData);
     }
 
-    initDownloadOptions(spoilerData.isRaceSeed);
   }
 
-  function initDownloadOptions(isRaceSeed) {
-    const downloadOptionsRegionFilterGroupEl = document.getElementById(
-      'downloadOptionsRegionFilterGroup'
-    );
-
-    renderFilterGroup({
-      rootEl: downloadOptionsRegionFilterGroupEl,
-      title: 'Region',
-      filters: ['USA', 'EUR', 'JAP', 'All'],
-      defaultFilter: window.tpr.shared.selectedRegion,
-      onFilterSelected: (filter) => {
-        window.tpr.shared.selectedRegion = filter;
-        regionSelectedEvent.notify();
-        // selectedLocationFilter = filter;
-        // onFilterChange();
-      },
-    });
-
-    const downloadOptionsLanguageFilterGroupEl = document.getElementById(
-      'downloadOptionsLanguageFilterGroup'
-    );
-
-    renderFilterGroup({
-      rootEl: downloadOptionsLanguageFilterGroupEl,
-      title: 'EUR Language',
-      filters: ['English', 'Deutsch', 'Español', 'Français', 'Italiano'],
-      defaultFilter: window.tpr.shared.selectedLanguage,
-      onFilterSelected: (filter) => {
-        window.tpr.shared.selectedLanguage = filter;
-        languageSelectedEvent.notify();
-      },
-    });
-
-    if (!isRaceSeed) {
-      renderBasicCheckbox({
-        parent: document.getElementById('downloadOptionsSpoilerCheckboxParent'),
-        checkboxId: 'includeSpoilerCheckbox',
-        text: 'Include spoiler log',
-        defaultChecked: defaultIncludeSpoilerLog,
-      });
-    }
-  }
+  // Phase 12F.2: no memory-card download options.
 
   // Return value is an array of 16 colors like [ "69567a", "6d5980", ...]. If
   // don't provide a baseHue or the provided value is invalid, picks a random
@@ -622,28 +460,7 @@
     }
   }
 
-  function renderBasicCheckbox({ parent, defaultChecked, text, checkboxId }) {
-    const label = document.createElement('label');
-    label.className = 'basicCheckboxLabel';
-    const checkbox = document.createElement('input');
-    checkbox.setAttribute('type', 'checkbox');
-    if (checkboxId) {
-      checkbox.setAttribute('id', checkboxId);
-    }
-    if (defaultChecked) {
-      checkbox.setAttribute('checked', 'checked');
-    }
-    label.appendChild(checkbox);
-
-    const span = document.createElement('span');
-    span.className = 'basicCheckboxSpan';
-    span.textContent = text;
-    label.appendChild(span);
-
-    parent.appendChild(label);
-
-    return label;
-  }
+  // Phase 12F.2: no bundled spoiler checkbox.
 
   document
     .getElementById('randomizeCosmeticsButton')
@@ -1316,12 +1133,7 @@
       .join(' -- ');
 
     byId('filename').textContent = pageData.output.name;
-    const wiiFilenameEl = byId('wiiFilename');
-    if (pageData.output.wiiName) {
-      wiiFilenameEl.textContent = `Wii: ${pageData.output.wiiName}`;
-    } else {
-      wiiFilenameEl.style.display = 'none';
-    }
+    // Legacy Wii name remains in historical records, but is not displayed.
   }
 
   // Parse SSetting to object.
@@ -1355,87 +1167,7 @@
     });
   }
 
-  function _base64ToUint8Array(base64Str) {
-    const binary_string = window.atob(base64Str);
-    const len = binary_string.length;
-    const bytes = new Uint8Array(len);
-    for (var i = 0; i < len; i++) {
-      bytes[i] = binary_string.charCodeAt(i);
-    }
-    return bytes;
-  }
-
-  function handleCreateClick() {
-    if (creationCallInProgress) {
-      return;
-    }
-    creationCallInProgress = true;
-
-    // Update UI
-    $('#downloadsParent').show();
-    $('#downloadLinkParent').hide().empty();
-    $('#downloadLinkError').hide();
-
-    // Validate input
-    if (
-      !window.tpr.shared.Region.hasOwnProperty(window.tpr.shared.selectedRegion)
-    ) {
-      hasSelectedRegionError = true;
-      $('#downloadLinkError').text('Select a region.').show();
-      creationCallInProgress = false;
-
-      return;
-    }
-
-    const fileCreationSettings = window.tpr.shared.genFcSettingsString();
-    console.log(fileCreationSettings);
-
-    // Save preferences to localStorage
-    try {
-      const fcSettingsDefault = {
-        region: window.tpr.shared.selectedRegion,
-        eurLanguage: window.tpr.shared.selectedLanguage,
-        includeSpoilerLog: $('#includeSpoilerCheckbox').prop('checked'),
-      };
-
-      window.localStorage.setItem(
-        'fcSettingsDefault',
-        JSON.stringify(fcSettingsDefault)
-      );
-    } catch (e) {
-      // do nothing
-    }
-
-    // Show progress in UI
-    $('#preparingDownloadLinkRow').show();
-
-    window.tpr.shared.callCreateGci(fileCreationSettings, (error, data) => {
-      $('#preparingDownloadLinkRow').hide();
-
-      // if (error || true) {
-      if (error) {
-        console.log('error in response');
-        console.log(error);
-        $('#downloadLinkError').text('Failed to get download link.').show();
-      } else if (data) {
-        data.forEach(({ name, bytes }) => {
-          const fileBytes = _base64ToUint8Array(bytes);
-
-          const link = document.createElement('a');
-          link.className = 'downloadAnchor';
-          link.href = URL.createObjectURL(new Blob([fileBytes]));
-          link.download = name;
-          link.textContent = `Download ${name}`;
-          const downloadLinkParent =
-            document.getElementById('downloadLinkParent');
-          $(downloadLinkParent).show();
-          downloadLinkParent.appendChild(link);
-        });
-      }
-
-      creationCallInProgress = false;
-    });
-  }
+  // Phase 12F.2: legacy download handler removed.
 
   /**
    * Adds '0' chars to front of bitStr such that the returned string length is
@@ -1653,7 +1385,10 @@
   function runProgressCheck(id) {
     window.tpr.shared
       .fetch(`/api/seed/progress/${id}`)
-      .then((response) => response.json())
+      .then((response) => {
+        if (response.status === 429 || response.status === 503) throw new Error('Server busy');
+        return response.json();
+      })
       .then(({ error, data = {} }) => {
         console.log('/api/seed/progress data');
         console.log(data);
@@ -1679,7 +1414,7 @@
       })
       .catch((err) => {
         timesProgressCallFailed += 1;
-        secondsUntilNextProgressCheck = Math.pow(2, timesProgressCallFailed);
+        secondsUntilNextProgressCheck = Math.min(60, Math.pow(2, timesProgressCallFailed));
 
         console.error('/api/seed/progress error');
         console.error(err);
@@ -1771,6 +1506,8 @@
 
     if (typeof error === 'string') {
       $('#sectionErrorReturned').text(error);
+    } else if (typeof error.message === 'string') {
+      $('#sectionErrorReturned').text(error.message);
     } else if (Array.isArray(error.errors) && error.errors.length > 0) {
       $('#sectionErrorReturned').text(error.errors[0].message);
     }

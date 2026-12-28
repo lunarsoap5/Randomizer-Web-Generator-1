@@ -20,13 +20,25 @@ This document goes over how seed generation works and some of the design decisio
   - This page contains the `filename` (such as 'AngryMidna_5w9") which uniquely identifies that playthrough experience.
 - The user is able to overwrite some of the settings from Step 1 (such as tunic color), but they are unable to change some settings (such as PoT access requirements).
   - The reasoning behind this is described later in this document.
-- The user is also able to pick some new settings such as "I want a GCI for the PAL version".
-- After picking settings, the user clicks Create.
-- The server generates the GCI bytes and sends that data back to the browser.
-- The browser creates a local temp file of the GCI which the user can download to their machine.
-- The user clicks the new link in the UI to download the GCI file.
+- The user selects a supported local base ISO and the desired file
+  creation/cosmetic settings.
+- The browser requests the resolved seed bytes and resource edits from
+  POST /api/final/resolved-iso-data. The server loads the completed seed,
+  decodes settings and composes the binary frame.
+- A browser worker applies the static game-code patch and then C# WASM
+  resource edits. It writes the seed bytes to mod/seed.bin on the output
+  ISO. No base ISO is uploaded.
+- Once the output is verified, the browser begins the download
+  automatically. Temporary OPFS files are cleaned up following delivery;
+  advanced recovery is available if delivery or cleanup fails.
+
+The saved seed page, randomization logic, and per-user cosmetic settings
+remain separate. Race spoilers are redacted on the server; the current
+race ISO data policy is described in [the framework handbook](ISO-Patching-Framework.md).
 
 ## Regarding settings
+
+The encoding description below is historical format documentation. Check the current encoder and decoder before changing field order or widths.
 
 You can split up the settings into a few different categories:
 
@@ -41,7 +53,7 @@ You can split up the settings into a few different categories:
 - fileCreationSettings
   - These are passed up as part of Step 2.
     They are settings required for creating the output file which are not pSettings.
-    Examples are "game region" and "seed index".
+    Examples are game region and per-download cosmetics. The reviewed static patch accepts GC_USA.
 
 ### The "settingsString"
 

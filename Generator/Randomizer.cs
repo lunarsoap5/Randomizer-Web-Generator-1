@@ -4,7 +4,6 @@ namespace TPRandomizer
     using System.Collections.Generic;
     using System.ComponentModel;
     using System.IO;
-    using System.IO.Compression;
     using System.Linq;
     using System.Reflection;
     using System.Text;
@@ -215,7 +214,7 @@ namespace TPRandomizer
                     throw new Exception("Error! Playthrough not valid.");
                 }
 
-                CustomMsgData customMsgData;
+                //CustomMsgData customMsgData;
                 try
                 {
                     HintGenerator gen = new HintGenerator(
@@ -226,7 +225,7 @@ namespace TPRandomizer
                         isRaceSeed
                     );
 
-                    customMsgData = gen.Generate();
+                    //customMsgData = gen.Generate();
                 }
                 catch (Exception e)
                 {
@@ -239,8 +238,8 @@ namespace TPRandomizer
                     seed,
                     seedHash,
                     isRaceSeed,
-                    playthroughSpheres.spheres,
-                    customMsgData
+                    playthroughSpheres.spheres
+                    //customMsgData
                 );
 
                 try
@@ -285,8 +284,8 @@ namespace TPRandomizer
             string seed,
             int seedHash,
             bool isRaceSeed,
-            List<List<KeyValuePair<int, Item>>> spheres,
-            CustomMsgData customMsgData
+            List<List<KeyValuePair<int, Item>>> spheres
+            //CustomMsgData customMsgData
         )
         {
             Dictionary<string, Item> checkIdToItemId = new();
@@ -389,7 +388,7 @@ namespace TPRandomizer
             builder.SetItemPlacements(checkNumIdToItemId);
             builder.SetSpheres(spheres);
             builder.SetEntrances();
-            builder.SetCustomMsgData(customMsgData);
+            //builder.SetCustomMsgData(customMsgData);
             Console.WriteLine(builder.GetEntrances(builder.entrances));
             return builder.ToString();
         }
@@ -553,7 +552,9 @@ namespace TPRandomizer
             return part2Settings;
         }
 
-        public static bool GenerateFinalOutput2(string id, string fcSettingsString)
+        // Phase 12F.2: legacy final-output packaging retired.
+
+        private static SeedGenResults LoadFinalSeed(string id)
         {
             string inputJsonPath = Global.CombineOutputPath("seeds", id, "input.json");
 
@@ -567,13 +568,23 @@ namespace TPRandomizer
             string fileContents = File.ReadAllText(inputJsonPath);
             JObject json = JsonConvert.DeserializeObject<JObject>(fileContents);
 
-            FileCreationSettings fcSettings = FileCreationSettings.FromString(fcSettingsString);
-
             // Generate the dictionary values that are needed and initialize the data for the selected logic type.
             DeserializeChecks(SSettings);
             DeserializeRooms(SSettings);
 
             SeedGenResults seedGenResults = new SeedGenResults(id, json);
+
+            Console.Error.WriteLine(
+    $"[ISO-DEBUG] Loaded seed: {id}"
+);
+
+Console.Error.WriteLine(
+    $"[ISO-DEBUG] JSON race value: {json["input"]["race"]}"
+);
+
+Console.Error.WriteLine(
+    $"[ISO-DEBUG] Decoded race value: {seedGenResults.isRaceSeed}"
+);
 
             SSettings = SharedSettings.FromString(seedGenResults.settingsString);
             origSSettingsStartingItems = new(SSettings.startingItems);
@@ -588,373 +599,121 @@ namespace TPRandomizer
                 }
             }
 
-            Console.WriteLine("\nGenerating Seed Data.");
+            return seedGenResults;
+        }
 
-            // sSettings from input.json
-            // seedGenResults from input.json, such as required dungeons
-            // fcSettings
+        private static IsoGenerationBundle BuildIsoGeneration(string id, string fcSettingsString)
+        {
+            return WithIsoSeed(id, fcSettingsString, ComposeIsoGeneration);
+        }
 
-            List<Tuple<Dictionary<string, object>, byte[]>> fileDefs = new();
-
-            if (!fcSettings.patchFileOnly)
+        private static IsoGenerationBundle ComposeIsoGeneration(
+            SeedGenResults results,
+            FileCreationSettings settings
+        )
+        {
+            if (results.isRaceSeed)
             {
-                if (fcSettings.gameRegion == GameRegion.All)
-                {
-                    // For now, 'All' only generates for GameCube until we do more
-                    // work related to Wii code.
-                    List<GameRegion> gameRegionsForAll =
-                        new() { GameRegion.GC_USA, GameRegion.GC_EUR, GameRegion.GC_JAP, };
-
-                    // Create files for all regions
-                    // foreach (GameRegion gameRegion in GameRegion.GetValues(typeof(GameRegion)))
-                    foreach (GameRegion gameRegion in gameRegionsForAll)
-                    {
-                        if (gameRegion != GameRegion.All)
-                        {
-                            // Update language to be used with resource system.
-                            string langTag = fcSettings.GetLanguageTagString(gameRegion);
-                            Res.UpdateCultureInfo(langTag);
-
-                            fileDefs.Add(
-                                GenGciFileDef(id, seedGenResults, fcSettings, gameRegion, true)
-                            );
-                        }
-                    }
-                }
-                else
-                {
-                    // Update language to be used with resource system.
-                    string langTag = fcSettings.GetLanguageTagString();
-                    Res.UpdateCultureInfo(langTag);
-
-                    // Create file for one region
-                    fileDefs.Add(
-                        GenGciFileDef(id, seedGenResults, fcSettings, fcSettings.gameRegion, true)
-                    );
-                }
-
-                // Generate seed .bin file
-                /*fileDefs.Add(
-                    GenGciFileDef(id, seedGenResults, fcSettings, fcSettings.gameRegion, false)
-                );*/
-
-                if (!seedGenResults.isRaceSeed && fcSettings.includeSpoilerLog)
-                {
-                    // Set back to default language ('en') before creating spoiler
-                    // log when gameRegion is 'All'.
-                    if (fcSettings.gameRegion == GameRegion.All)
-                    {
-                        // Update language to be used with resource system.
-                        string langTag = fcSettings.GetLanguageTagString();
-                        Res.UpdateCultureInfo(langTag);
-                    }
-
-                    // Add fileDef for spoilerLog
-                    string spoilerLogText = GetSeedGenResultsJson(id);
-                    byte[] spoilerBytes = Encoding.UTF8.GetBytes(spoilerLogText);
-
-                    Dictionary<string, object> dict = new();
-                    dict.Add(
-                        "name",
-                        $"Tpr--{seedGenResults.playthroughName}--SpoilerLog-{id}.json"
-                    );
-                    dict.Add("length", spoilerBytes.Length);
-
-                    fileDefs.Add(new(dict, spoilerBytes));
-                }
-            }
-
-            // Generate patch file
-            if (fcSettings.patchFileOnly)
-            {
-                fileDefs.Add(
-                    GenPatchFileDef(id, seedGenResults, fcSettings, fcSettings.gameRegion)
+                // Reference race policy is deliberately independent of placements.
+                // Do not enable real race bytes without reviewing client disclosure.
+                return IsoGenerationComposer.Compose(
+                    results,
+                    settings,
+                    IsoPatchCoverage.FrameworkReference,
+                    PopulateRaceReference,
+                    SerializeIsoSeedBytes
                 );
             }
-
-            PrintFileDefs(id, seedGenResults, fcSettings, fileDefs);
-
-            // Console.WriteLine("Done!");
-            // Console.WriteLine("Generating Spoiler Log.");
-            // BackendFunctions.GenerateSpoilerLog(startingRoom, seedHash);
-            //         IEnumerable<string> fileList = new string[]
-            //         {
-            //             "TPR-v1.0-" + seedHash + ".txt",
-            //             "TPR-v1.0-" + seedHash + "-Seed-Data.gci"
-            //         };
-            //         BackendFunctions.CreateZipFile("Seed/TPR-v1.0-" + seedHash + ".zip", fileList);
-            //         Console.WriteLine("Generation Complete!");
-            //         generationStatus = true;
-            //         break;
-            //     }
-            //     // If for some reason the assumed fill fails, we want to dump everything and start over.
-            //     catch (ArgumentOutOfRangeException a)
-            //     {
-            //         Console.WriteLine(a + " No checks remaining, starting over..");
-            // StartOver();
-            //         continue;
-            //     }
-            // }
-
-            CleanUp();
-            // return generationStatus;
-
-            return true;
-        }
-
-        public static Tuple<Dictionary<string, object>, byte[]> GenPatchFileDef(
-            string seedId,
-            SeedGenResults seedGenResults,
-            FileCreationSettings fcSettings,
-            GameRegion gameRegionOverride
-        )
-        {
-            byte[] seedBytes = SeedData.GenerateSeedDataBytes(
-                seedGenResults,
-                fcSettings,
-                gameRegionOverride,
-                false
+            return IsoGenerationComposer.Compose(
+                results,
+                settings,
+                IsoPatchBindings.Coverage,
+                IsoPatchBindings.Populate,
+                SerializeIsoSeedBytes
             );
-
-            string region = "us";
-            switch (gameRegionOverride)
-            {
-                case GameRegion.GC_USA:
-                    region = "us";
-                    break;
-                case GameRegion.GC_EUR:
-                    region = "eu";
-                    break;
-                case GameRegion.GC_JAP:
-                    region = "jp";
-                    break;
-                case GameRegion.WII_10_USA:
-                    region = "wus0";
-                    break;
-                case GameRegion.WII_10_EU:
-                    region = "weu";
-                    break;
-                case GameRegion.WII_10_JP:
-                    region = "wjp";
-                    break;
-                case GameRegion.WII_12_USA:
-                    region = "wus2";
-                    break;
-                default:
-                    throw new Exception("Did not specify output region");
-            }
-
-            List<byte> patchBytes = new();
-            using (var memoryStream = new MemoryStream())
-            {
-                using (var archive = new ZipArchive(memoryStream, ZipArchiveMode.Create, true))
-                {
-                    archive.CreateEntryFromFile(
-                        Global.CombineRootPath("./Assets/patch/RomHack.toml"),
-                        "RomHack.toml"
-                    );
-                    archive.CreateEntryFromFile(
-                        Global.CombineRootPath("./Assets/rels/Randomizer." + region + ".rel"),
-                        "mod.rel"
-                    );
-                    archive.CreateEntryFromFile(
-                        Global.CombineRootPath("./Assets/rels/boot." + region + ".rel"),
-                        "boot.rel"
-                    );
-
-                    var asmFile = archive.CreateEntry("patch.asm");
-                    using (StreamWriter sw = new StreamWriter(asmFile.Open()))
-                    {
-                        var bootloaderAddr = "0x80005BF4:";
-                        var jumpAddr = "0x800063f8:";
-                        var jumpInsr = "u32 0x4Bffe920";
-                        switch (gameRegionOverride)
-                        {
-                            case GameRegion.GC_USA:
-                            case GameRegion.GC_JAP:
-                            case GameRegion.GC_EUR:
-                                bootloaderAddr = "0x80004D18:";
-                                jumpAddr = "0x800063f8:";
-                                jumpInsr = "u32 0x4Bffe920";
-                                break;
-                            case GameRegion.WII_10_USA:
-                            case GameRegion.WII_10_EU:
-                            case GameRegion.WII_10_JP:
-                            case GameRegion.WII_12_USA:
-                                bootloaderAddr = "0x80005BF4:";
-                                jumpAddr = "0x80008644:";
-                                jumpInsr = "u32 0x4Bffd5b0";
-                                break;
-                            default:
-                                throw new Exception("Did not specify output region");
-                        }
-                        ;
-                        sw.WriteLine(jumpAddr);
-                        sw.WriteLine(jumpInsr);
-                        sw.WriteLine(bootloaderAddr);
-                        var bootloaderBytes = File.ReadAllBytes(
-                            Global.CombineRootPath("./Assets/bootloader/" + region + ".bin")
-                        );
-                        var bootloaderHex = string.Join(
-                            "",
-                            bootloaderBytes.Select(b => b.ToString("X2").PadLeft(2, '0'))
-                        );
-                        var regex = new Regex(@"([0-9a-fA-F]{1,8})");
-                        sw.Write(regex.Replace(bootloaderHex, "u32 0x$1\n"));
-                    }
-
-                    var seedFile = archive.CreateEntry("seed.bin");
-                    using (var seedStream = seedFile.Open())
-                    {
-                        seedStream.Write(seedBytes, 0, seedBytes.Length);
-                    }
-                }
-
-                patchBytes.AddRange(memoryStream.ToArray());
-            }
-
-            var filename =
-                "Tpr-" + region + "-" + seedGenResults.playthroughName + "-" + seedId + ".patch";
-
-            Dictionary<string, object> dict =
-                new() { { "name", filename }, { "length", patchBytes.Count }, };
-
-            return new(dict, patchBytes.ToArray());
         }
 
-        private static Tuple<Dictionary<string, object>, byte[]> GenGciFileDef(
-            string seedId,
-            SeedGenResults seedGenResults,
-            FileCreationSettings fcSettings,
-            GameRegion gameRegionOverride,
-            bool isGci
+        private static void PopulateRaceReference(
+            IsoPatchPlan plan,
+            SeedGenResults results,
+            FileCreationSettings settings
         )
         {
-            byte[] bytes = SeedData.GenerateSeedDataBytes(
-                seedGenResults,
-                fcSettings,
-                gameRegionOverride,
-                isGci
-            );
-
-            Dictionary<string, object> dict = new();
-
-            string gameVer;
-            switch (gameRegionOverride)
-            {
-                case GameRegion.GC_USA:
-                    gameVer = "E";
-                    break;
-                case GameRegion.GC_EUR:
-                    gameVer = "P";
-                    break;
-                case GameRegion.GC_JAP:
-                    gameVer = "J";
-                    break;
-                default:
-                    throw new Exception("Did not specify output region");
-            }
-
-            string fileName = "";
-
-            if (isGci)
-            {
-                fileName =
-                    "Tpr-" + gameVer + "-" + seedGenResults.playthroughName + "-" + seedId + ".gci";
-            }
-            else
-            {
-                fileName = "seed.bin";
-            }
-
-            dict.Add("name", fileName);
-            dict.Add("length", bytes.Length);
-
-            return new(dict, bytes);
+            IsoPatchBindings.PopulateCosmetics(plan, settings);
         }
 
-        private static void PrintFileDefs(
-            string seedId,
-            SeedGenResults seedGenResults,
-            FileCreationSettings fcSettings,
-            List<Tuple<Dictionary<string, object>, byte[]>> fileDefs
+        // NEW SEED ABI ENTRY POINT: replace the ordinary branch with your new serializer.
+        // Both the seed-only and framed endpoints call this exact method.
+        private static byte[] SerializeIsoSeedBytes(
+    SeedGenResults results,
+    FileCreationSettings settings
+)
+{
+    Console.Error.WriteLine(
+        $"[ISO-DEBUG] Serializer race value: {results.isRaceSeed}"
+    );
+
+    if (results.isRaceSeed)
+    {
+        Console.Error.WriteLine(
+            "[ISO-DEBUG] Using IsoReferenceSeed"
+        );
+
+        return IsoReferenceSeed.Create();
+    }
+
+    byte[] seedBytes = SeedData.GenerateSeedDataBytes(
+        results,
+        settings
+    );
+
+    Console.Error.WriteLine(
+        $"[ISO-DEBUG] SeedData returned {seedBytes.Length} bytes"
+    );
+
+    return seedBytes;
+}
+
+        // CLI/HTTP resolved contract. No preview fallback and no client bypass.
+        internal static IsoGenerationData GenerateResolvedIsoData(
+            string id,
+            string fcSettingsString
         )
         {
-            if (fileDefs.Count > 1)
-            {
-                // Write ZIP file instead
-                string zipFilename = $"TPR--{seedGenResults.playthroughName}--{seedId}.zip";
-                fileDefs = MergeFileDefsToZip(zipFilename, fileDefs);
-            }
-
-            List<Dictionary<string, object>> jsonRoot = fileDefs
-                .Select(tuple => tuple.Item1)
-                .ToList();
-
-            string fileDefMetaJson = JsonConvert.SerializeObject(jsonRoot);
-            string hexValue = fileDefMetaJson.Length.ToString("x8");
-
-            // Write 8 chars of hex for length of json
-            // json looks like: [{name: '', length: number}, {}]
-            Console.Write("BYTES:");
-            Console.Write(hexValue);
-            Console.Write(fileDefMetaJson);
-
-            // Write file bytes
-            for (int i = 0; i < fileDefs.Count; i++)
-            {
-                byte[] bytes = fileDefs[i].Item2;
-
-                using (Stream myOutStream = Console.OpenStandardOutput())
-                {
-                    myOutStream.Write(bytes, 0, bytes.Length);
-                }
-            }
+            if (IsoPatchBindings.Coverage == IsoPatchCoverage.Incomplete)
+                throw new InvalidOperationException("ISO patch mappings are incomplete.");
+            return BuildIsoGeneration(id, fcSettingsString).RequireResolved();
         }
 
-        private static List<Tuple<Dictionary<string, object>, byte[]>> MergeFileDefsToZip(
-            string filename,
-            List<Tuple<Dictionary<string, object>, byte[]>> fileDefs
+        private static T WithIsoSeed<T>(
+            string id,
+            string fcSettingsString,
+            Func<SeedGenResults, FileCreationSettings, T> generate
         )
         {
-            byte[] compressedBytes;
-
-            using (MemoryStream memoryStream = new MemoryStream())
+            if (id == null || !Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{1,128}\z"))
+                throw new ArgumentException("Invalid seed id.");
+            if (
+                fcSettingsString == null
+                || !Regex.IsMatch(fcSettingsString, @"\A[A-Za-z0-9_-]{1,8192}\z")
+            )
+                throw new ArgumentException("Invalid file creation settings.");
+            FileCreationSettings fcSettings = FileCreationSettings.FromString(fcSettingsString);
+            if (fcSettings.gameRegion != GameRegion.GC_USA)
+                throw new ArgumentException("Only GC_USA is supported by this static patch.");
+            try
             {
-                using (
-                    ZipArchive archive = new ZipArchive(memoryStream, ZipArchiveMode.Create, true)
-                )
-                {
-                    for (int i = 0; i < fileDefs.Count; i++)
-                    {
-                        string name = (string)fileDefs[i].Item1["name"];
-                        byte[] bytes = fileDefs[i].Item2;
-
-                        ZipArchiveEntry demoFile = archive.CreateEntry(name);
-
-                        using (Stream entryStream = demoFile.Open())
-                        {
-                            using (BinaryWriter streamWriter = new BinaryWriter(entryStream))
-                            {
-                                streamWriter.Write(bytes, 0, bytes.Length);
-                            }
-                        }
-                    }
-                }
-
-                compressedBytes = memoryStream.ToArray();
+                SeedGenResults results = LoadFinalSeed(id);
+                Res.UpdateCultureInfo(fcSettings.GetLanguageTagString());
+                return generate(results, fcSettings);
             }
-
-            Dictionary<string, object> meta = new();
-            meta.Add("name", filename);
-            meta.Add("length", compressedBytes.Length);
-
-            List<Tuple<Dictionary<string, object>, byte[]>> list = new();
-
-            list.Add(new(meta, compressedBytes));
-
-            return list;
+            finally
+            {
+                CleanUp();
+            }
         }
+
+        // Phase 12F.3: static Gecko patch only; runtime patch packaging retired.
 
         /// <summary>
         /// Places a given item into a given check.
@@ -1022,9 +781,10 @@ namespace TPRandomizer
                         )
                         {
                             if (
-                                Randomizer.Rooms.RoomDict[
-                                    roomsToExplore[0].Exits[i].ConnectedArea
-                                ].Visited == false
+                                Randomizer
+                                    .Rooms
+                                    .RoomDict[roomsToExplore[0].Exits[i].ConnectedArea]
+                                    .Visited == false
                             )
                             {
                                 // Parse the neighbour's requirements to find out if we can access it
@@ -1040,15 +800,17 @@ namespace TPRandomizer
                                 )
                                 {
                                     if (
-                                        !Randomizer.Rooms.RoomDict[
-                                            roomsToExplore[0].Exits[i].ConnectedArea
-                                        ].ReachedByPlaythrough
+                                        !Randomizer
+                                            .Rooms
+                                            .RoomDict[roomsToExplore[0].Exits[i].ConnectedArea]
+                                            .ReachedByPlaythrough
                                     )
                                     {
                                         availableRooms++;
-                                        Randomizer.Rooms.RoomDict[
-                                            roomsToExplore[0].Exits[i].ConnectedArea
-                                        ].ReachedByPlaythrough = true;
+                                        Randomizer
+                                            .Rooms
+                                            .RoomDict[roomsToExplore[0].Exits[i].ConnectedArea]
+                                            .ReachedByPlaythrough = true;
                                         playthroughGraph.Add(
                                             Randomizer.Rooms.RoomDict[
                                                 roomsToExplore[0].Exits[i].ConnectedArea
@@ -1060,9 +822,10 @@ namespace TPRandomizer
                                             roomsToExplore[0].Exits[i].ConnectedArea
                                         ]
                                     );
-                                    Randomizer.Rooms.RoomDict[
-                                        roomsToExplore[0].Exits[i].ConnectedArea
-                                    ].Visited = true;
+                                    Randomizer
+                                        .Rooms
+                                        .RoomDict[roomsToExplore[0].Exits[i].ConnectedArea]
+                                        .Visited = true;
 
                                     /* Console.WriteLine(
                                          "Neighbour: "
@@ -1355,7 +1118,8 @@ namespace TPRandomizer
                                             if (
                                                 (
                                                     SSettings.logicRules == LogicRules.No_Logic
-                                                    || graphRoom.Checks[i]
+                                                    || graphRoom
+                                                        .Checks[i]
                                                         .CachedRequirements()
                                                         .Evaluate()
                                                 ) && !graphRoom.Checks[i].IsIsolated
@@ -1573,18 +1337,17 @@ namespace TPRandomizer
             // Use shallow copies of the requirementChecks lists since we mutate
             // them here and we may need to run this function multiple times.
             // This change was to fix a bug.
-            List<List<string>> listOfAffectedChecks =
-                new()
-                {
-                    new(CheckFunctions.palaceRequirementChecks),
-                    new(CheckFunctions.cityRequirementChecks),
-                    new(CheckFunctions.totRequirementChecks),
-                    new(CheckFunctions.snowpeakRequirementChecks),
-                    new(CheckFunctions.arbitersRequirementChecks),
-                    new(CheckFunctions.lakebedRequirementChecks),
-                    new(CheckFunctions.minesRequirementChecks),
-                    new(CheckFunctions.forestRequirementChecks),
-                };
+            List<List<string>> listOfAffectedChecks = new()
+            {
+                new(CheckFunctions.palaceRequirementChecks),
+                new(CheckFunctions.cityRequirementChecks),
+                new(CheckFunctions.totRequirementChecks),
+                new(CheckFunctions.snowpeakRequirementChecks),
+                new(CheckFunctions.arbitersRequirementChecks),
+                new(CheckFunctions.lakebedRequirementChecks),
+                new(CheckFunctions.minesRequirementChecks),
+                new(CheckFunctions.forestRequirementChecks),
+            };
 
             // Create the dungeon entries
             requiredDungeons forestTemple = new("Forest Temple", false, null);
@@ -1660,9 +1423,8 @@ namespace TPRandomizer
                             {
                                 if (Randomizer.SSettings.iliaQuest == IliaQuest.Vanilla)
                                 {
-                                    listOfAffectedChecks[i].AddRange(
-                                        CheckFunctions.postArmogohmaChecks
-                                    );
+                                    listOfAffectedChecks[i]
+                                        .AddRange(CheckFunctions.postArmogohmaChecks);
                                 }
                                 break;
                             }
@@ -1684,7 +1446,6 @@ namespace TPRandomizer
 
             Console.WriteLine("Checking Required Dungeons!");
             // Now loop through all dungeons and validate the necessity of every check related to the dungeon.
-
 
             List<Item> requiredItems = new();
             for (int i = 0; i < listOfRequiredDungeons.GetLength(0); i++)
@@ -1780,7 +1541,6 @@ namespace TPRandomizer
                                 // itemWasPlaced, but this caused dungeonReward
                                 // checks in unrequired barren dungeons to not
                                 // be marked as "Excluded-Unrequired".
-
 
                                 if (CheckFunctions.IsolatableChecks.Contains(check))
                                 {
@@ -1886,9 +1646,9 @@ namespace TPRandomizer
                         }
                         currentRoom.Exits[i].ParentArea = currentRoom.RoomName;
                         currentRoom.Exits[i].ParentRegion = currentRoom.Region;
-                        currentRoom.Exits[i].OriginalConnectedArea = currentRoom.Exits[
-                            i
-                        ].ConnectedArea;
+                        currentRoom.Exits[i].OriginalConnectedArea = currentRoom
+                            .Exits[i]
+                            .ConnectedArea;
                     }
 
                     // Update the Check logic to meet our format needs
