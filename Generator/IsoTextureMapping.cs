@@ -231,7 +231,7 @@ namespace TPRandomizer
                     IsoCosmeticOption.Greyscale(
                         "timg/ni_mastersword_48.bti",
                         0,
-                        msBladeColor
+                        CLR0.SoftenColor(msBladeColor)
                     )
                 );
             }

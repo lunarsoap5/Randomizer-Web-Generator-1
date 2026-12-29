@@ -488,5 +488,47 @@ namespace TPRandomizer.Assets.CLR0
                 255
             );
         }
+
+        public static IsoRgba SoftenColor(IsoRgba color)
+        {
+            const double targetSaturation = 0.55;
+            const double softThreshold = 0.56;
+            const double brightnessMultiplier = 0.95;
+
+            int max = Math.Max(color.R, Math.Max(color.G, color.B));
+            int min = Math.Min(color.R, Math.Min(color.G, color.B));
+            int range = max - min;
+
+            // Black or greyscale colors do not need softening.
+            if (max == 0 || range == 0)
+            {
+                return color;
+            }
+
+            double saturation = (double)range / max;
+
+            // The color is already soft.
+            if (saturation <= softThreshold)
+            {
+                return color;
+            }
+
+            int newMax = (int)Math.Round(max * brightnessMultiplier);
+            int newRange = (int)Math.Floor(newMax * targetSaturation);
+
+            byte SoftenChannel(byte channel)
+            {
+                double difference = (double)(max - channel) / range;
+
+                return (byte)Math.Round(newMax - difference * newRange);
+            }
+
+            return new IsoRgba(
+                SoftenChannel(color.R),
+                SoftenChannel(color.G),
+                SoftenChannel(color.B),
+                color.A
+            );
+        }
     }
 }
